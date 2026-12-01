@@ -5860,6 +5860,252 @@ class HurwitzZetaTest {
         return useExpm1 ? yp * Math.expm1(-p * l) : tp - yp;
     }
 
+    /** Exit k of the last call to {@link #zetaNegativeJointDD} (the tail position, or the k of
+     * the remainder exit). Used for testing. */
+    private static int negativeJointDDK;
+    /** Number of Euler-Maclaurin tail terms used in the last call to
+     * {@link #zetaNegativeJointDD}. Used for testing. */
+    private static int negativeJointDDTail;
+    /** Set if the tail of the last call to {@link #zetaNegativeJointDD} did not converge.
+     * Used for testing. */
+    private static boolean negativeJointDDForced;
+    /** Set if the last call to {@link #zetaNegativeJointDD} ended with the remainder bound.
+     * Used for testing. */
+    private static boolean negativeJointDDRemainder;
+    /** Maximum size of the shared atanh coefficient list (diagnostic). */
+    private static int negativeJointDDMaxD;
+    /** Minimum magnitude of a shared atanh coefficient (diagnostic). */
+    private static double negativeJointDDMinD = Double.POSITIVE_INFINITY;
+    /** Relative stop for the double-double joint pass (series, tail and remainder). */
+    private static final double JOINT_DD_EPS = 0x1.0p-110;
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} when {@code a} is
+     * negative and {@code s} is odd using a joint pass in double-double precision.
+     *
+     * <p>With {@code x = a - ceil(a)} in {@code (-1, 0)}, {@code u = 1 + x}, {@code v = -x} and
+     * {@code d = u - v = 1 + 2x}:
+     *
+     * <pre>
+     * zeta(s, a) = C + Z
+     * C = sum_{k>=0} g(k),  g(k) = (u+k)^-s - (v+k)^-s = (v+k)^-s expm1(-s L(k))
+     * L(k) = log1p(d / (v+k)) = 2 atanh(d / (2k+1))      (u + v = 1)
+     *      = 2 sum_j D_j (2k+1)^-(2j+1),  D_j = d^(2j+1) / (2j+1)
+     * Z = zeta(s, 1-a)
+     * </pre>
+     *
+     * <p>The coefficients {@code D_j} are shared by all pairs: each pair uses one double-double
+     * power and the series in {@code 1 / (2k+1)}. If {@code |s L(k)| > 0.5} the pair is the
+     * difference of two powers (ratio above e^0.5: little cancellation).
+     *
+     * <p>The pairs {@code k < K} are summed; then the Euler-Maclaurin tail of {@code g} at
+     * {@code K}: {@code I + g(K)/2 + sum_j F_j (s)_(2j-1) D(s+2j-1)} with
+     * {@code D(p) = (v+K)^-p E(p)}, {@code E(p) = expm1(-p L(K))} and {@code I = D(s-1)/(s-1)}.
+     * {@code E(p+2) = E(p) + E(2) + E(p) E(2)} (no cancellation). The pass ends early if a
+     * remainder bound is negligible.
+     *
+     * <p>The cancellation of the pairs is avoided: the remaining cancellation is between
+     * {@code C} and {@code Z}.
+     *
+     * @param s Argument s (odd integer).
+     * @param a Argument a (not an integer or a half-integer).
+     * @param kTail Position K of the tail.
+     * @return zeta(s, a)
+     */
+    static double zetaNegativeJointDD(int s, double a, int kTail) {
+        negativeJointDDK = -1;
+        negativeJointDDTail = 0;
+        negativeJointDDForced = false;
+        negativeJointDDRemainder = false;
+        final double x = a - Math.ceil(a);
+        final double v = -x;
+        final DD d = DD.ofSum(1, 2 * x);
+        final double dh = d.hi();
+        final long[] exp = {0};
+        // Scale 2^-e0 for all terms: the larger of v^-s and u^-s
+        final DD fv0 = DD.of(v).pow(-s, exp);
+        final long ev0 = exp[0];
+        final DD fu0 = DD.ofSum(1, x).pow(-s, exp);
+        final long eu0 = exp[0];
+        final long e0 = Math.max(ev0, eu0);
+        // Shared atanh coefficients D_j = d^(2j+1) / (2j+1) (lazy)
+        final java.util.List<DD> dj = new java.util.ArrayList<>();
+        dj.add(d);
+        final DD d2 = d.square();
+
+        DD c = DD.ZERO;
+        final double dist = Math.min(1 + x, v);
+        final double logW = Math.log(Math.abs(dh));
+        for (int k = 0;; k++) {
+            if (k > 0) {
+                // Remainder bound (see zetaNegativeJoint), relative to |C| (no cancellation in C)
+                final double m = dist + k;
+                final double logRem = -s * Math.log(m) + Math.min(logW + Math.log1p(s / m),
+                                                             LN2 + Math.log1p(m / (s - 1)));
+                final double logC = Math.log(Math.abs(c.hi())) + e0 * LN2;
+                if (logRem < logC + Math.log(JOINT_DD_EPS)) {
+                    negativeJointDDRemainder = true;
+                    negativeJointDDK = k;
+                    break;
+                }
+            }
+            // y = v + k (exact); (v+k)^-s scaled
+            final DD y = DD.ofSum(v, k);
+            final DD fy;
+            final long ey;
+            if (k == 0) {
+                fy = fv0;
+                ey = ev0;
+            } else {
+                fy = y.pow(-s, exp);
+                ey = exp[0];
+            }
+            final DD yp = fy.scalb((int) Math.max(ey - e0, -2000));
+            // L(k) by the shared series if |s L(k)| is small (double estimate)
+            final double slEst = 2 * s * atanh(dh / (2.0 * k + 1));
+            final boolean series = Math.abs(slEst) <= JOINT_Z0;
+            final DD l = series ? jointLog(dj, d2, k) : null;
+            final DD g;
+            final DD fu;
+            if (series) {
+                g = yp.multiply(expm1Small(l.multiply(-s)));
+                fu = null;
+            } else {
+                // Two powers: u + k = (1 + k) + x (exact)
+                final DD fuk;
+                final long euk;
+                if (k == 0) {
+                    fuk = fu0;
+                    euk = eu0;
+                } else {
+                    fuk = DD.ofSum(1.0 + k, x).pow(-s, exp);
+                    euk = exp[0];
+                }
+                fu = fuk.scalb((int) Math.max(euk - e0, -2000));
+                g = fu.subtract(yp);
+            }
+            if (k < kTail) {
+                c = c.add(g);
+                continue;
+            }
+            // Euler-Maclaurin tail at K = k
+            negativeJointDDK = k;
+            final double thr = Math.abs(c.add(g).hi()) * JOINT_DD_EPS;
+            final DD iy = DD.ONE.divide(y);
+            final DD iy2 = iy.square();
+            final DD t = DD.ofSum(1.0 + k, x);
+            final DD it = DD.ONE.divide(t);
+            final DD it2 = it.square();
+            // (u+K)^-s scaled (only needed for the difference form)
+            DD tp = fu;
+            // I = D(s-1) / (s-1)
+            final DD ypm1 = yp.multiply(y);
+            DD dsm1;
+            final boolean seriesI = series;
+            if (seriesI) {
+                dsm1 = ypm1.multiply(expm1Small(l.multiply(1 - s)));
+            } else {
+                if (tp == null) {
+                    final DD fuk = t.pow(-s, exp);
+                    tp = fuk.scalb((int) Math.max(exp[0] - e0, -2000));
+                }
+                dsm1 = tp.multiply(t).subtract(ypm1);
+            }
+            DD tail = dsm1.divide(s - 1).add(g.multiply(0.5));
+            // Terms j >= 1: p = s + 2j - 1
+            final DD e2 = series ? expm1Small(l.multiply(-2)) : null;
+            DD ep = seriesI ? expm1Small(l.multiply(1 - s)) : null;
+            DD ypj = yp.multiply(iy);
+            DD tpj = tp == null ? null : tp.multiply(it);
+            DD q = DD.of(s);
+            double prev = Double.POSITIVE_INFINITY;
+            boolean converged = false;
+            for (int j = 1; j < FDD.length; j++) {
+                final int p = s + 2 * j - 1;
+                final DD dp;
+                if (ep != null && Math.abs(l.hi()) * p <= JOINT_Z0) {
+                    // E(p) = E(p-2) + E(2) + E(p-2) E(2)
+                    ep = ep.add(e2).add(ep.multiply(e2));
+                    dp = ypj.multiply(ep);
+                } else {
+                    ep = null;
+                    if (tpj == null) {
+                        final DD fuk = t.pow(-p, exp);
+                        tpj = fuk.scalb((int) Math.max(exp[0] - e0, -2000));
+                    }
+                    dp = tpj.subtract(ypj);
+                }
+                final DD term = dp.multiply(q).multiply(FDD[j - 1]);
+                final double at = Math.abs(term.hi());
+                if (at <= thr) {
+                    converged = true;
+                    break;
+                }
+                if (at >= prev) {
+                    break;
+                }
+                prev = at;
+                tail = tail.add(term);
+                negativeJointDDTail = j;
+                ypj = ypj.multiply(iy2);
+                if (tpj != null) {
+                    tpj = tpj.multiply(it2);
+                }
+                q = q.multiply((double) p * (p + 1));
+            }
+            negativeJointDDForced = !converged;
+            c = c.add(tail);
+            break;
+        }
+        // Z = zeta(s, 1-a) (1 - a exact as a double-double)
+        final int[] ez = {0};
+        final DD zd = zeta(s, DD.ONE.subtract(a), null, ez, Context.DD_DOUBLE_DOUBLE);
+        // Combine at 2^k (no overflow of the scaled C)
+        final int sc = (int) Math.max(0, e0 - SCALED_D_MAX);
+        final DD r = c.scalb((int) (e0 - sc)).add(zd.scalb(ez[0] - sc));
+        return sc == 0 ? r.hi() : Math.scalb(r.hi(), sc);
+    }
+
+    /**
+     * Compute atanh(x) in double precision.
+     *
+     * @param x Argument (|x| < 1).
+     * @return atanh(x)
+     */
+    private static double atanh(double x) {
+        return 0.5 * Math.log1p(2 * x / (1 - x));
+    }
+
+    /**
+     * Compute {@code L(k) = 2 atanh(d / (2k+1))} using the shared coefficients
+     * {@code D_j = d^(2j+1) / (2j+1)}, extended as required.
+     *
+     * @param dj Coefficients D_j (extended in place).
+     * @param d2 d^2.
+     * @param k Index k.
+     * @return L(k)
+     */
+    private static DD jointLog(java.util.List<DD> dj, DD d2, int k) {
+        final DD q = DD.ONE.divide(2.0 * k + 1);
+        final DD q2 = q.square();
+        DD qp = q;
+        DD sum = dj.get(0).multiply(q);
+        for (int j = 1;; j++) {
+            if (j == dj.size()) {
+                // d^(2j+1) / (2j+1) from the previous: D_(j-1) (2j-1) d^2 / (2j+1)
+                dj.add(dj.get(j - 1).multiply(2 * j - 1).multiply(d2).divide(2 * j + 1));
+            }
+            qp = qp.multiply(q2);
+            negativeJointDDMaxD = Math.max(negativeJointDDMaxD, dj.size());
+            negativeJointDDMinD = Math.min(negativeJointDDMinD, Math.abs(dj.get(j).hi()));
+            final DD t = dj.get(j).multiply(qp);
+            sum = sum.add(t);
+            if (Math.abs(t.hi()) <= JOINT_DD_EPS * Math.abs(sum.hi())) {
+                return sum.scalb(1);
+            }
+        }
+    }
+
     /**
      * Compute {@code log(1 + x)} in double-double precision for {@code |x| <= 0.25} using
      * {@code 2 atanh(x / (2 + x))}.
@@ -5877,7 +6123,7 @@ class HurwitzZetaTest {
             final DD c = t.divide(j);
             sum = sum.add(c);
             if (Math.abs(c.hi()) <= 0x1.0p-110 * Math.abs(sum.hi())) {
-                return sum.multiply(2);
+                return sum.scalb(1);
             }
         }
     }
