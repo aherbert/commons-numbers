@@ -970,18 +970,21 @@ class HurwitzZetaTest {
         static final Context DD_DOUBLE = Context.of(9, 15)
             .withEpsilon(0x1p-58).withOptions(1);
         /** Context for double-double precision using the DD zeta implementation.
-         * Uses DDMath only for the most important terms. Note that using
-         * DDMath for the series, or using accurate add do not improve the error
-         * around the roots, or on the negative a test data.
+         * Uses DDMath for the most important terms and for the series terms until the
+         * remaining terms are too small for the DD pow error to change the result
+         * ({@link #POW_SWITCH}). Accurate add does not improve the error.
          *
          * <p>N and M from the tail convergence model ({@code testTailConvergenceModel}) on the
          * integer s domain between the 2^108 and 2^-1075 contours at 2^-109: M=40 requires
          * N=12 (n=11.82); M=30 requires N=13 (n=12.07). Confirmed on the integer s data
-         * ({@code testPrecisonDD}): no forced exits from N=12 with M=40. A larger M lowers the
-         * error: the tail converges at a smaller k so fewer forward terms use DD pow (error
-         * ~2s eps): max 11 eps with M=40 vs 23 eps with M=30. */
+         * ({@code testPrecisonDD}): no forced exits from N=12 with M=40.
+         *
+         * <p>The forward terms are the main error source: with DD pow (error ~2s eps) for all
+         * series terms the max error on the integer s data is 11 eps (M=40; 23 eps with M=30).
+         * The power switch reduces this to 2 eps at a small cost. The tail terms are derived
+         * from the series power and their error is not significant. */
         static final Context DD_DOUBLE_DOUBLE = Context.of(12, 40)
-            .withEpsilon(0x1p-109).withOptions(EXT_POW_TERMS);
+            .withEpsilon(0x1p-109).withOptions(EXT_POW_TERMS | EXT_POW_SERIES | POW_SWITCH);
 
         // BigDecimal implementation is very robust to different N.
         // Here N ~ M on the test data with precision +1 digit than the expected 17 per double.
@@ -1575,22 +1578,22 @@ class HurwitzZetaTest {
     private enum ExtZetaTestCase implements ExtendedPrecisionTestCase {
         // Prefix T_ for test code in this class.
 
-        T_DD_ZETA_2_POW_N1075((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a), Context.DD_DOUBLE_DOUBLE),
-            "hzeta_is_2p-1075.csv", 20, 1.5, 106),
-        T_DD_ZETA_2_POW_N1075_SERIES((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
-            Context.DD_DOUBLE_DOUBLE.addOptions(Context.EXT_POW_SERIES)),
-            "hzeta_is_2p-1075.csv", 2, 0.25, 106),
+        T_DD_ZETA_2_POW_N1075((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
+            Context.DD_DOUBLE_DOUBLE.withOptions(Context.EXT_POW_TERMS)),
+            "hzeta_is_2p-1075.csv", 4, 0.3, 106),
+        T_DD_ZETA_2_POW_N1075_SERIES((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a), Context.DD_DOUBLE_DOUBLE),
+            "hzeta_is_2p-1075.csv", 1.2, 0.25, 106),
         T_DD_ZETA_2_POW_N1075_AA((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
-            Context.DD_DOUBLE_DOUBLE.addOptions(Context.EXT_POW_SERIES | Context.AA_SERIES | Context.AA_TERMS)),
+            Context.DD_DOUBLE_DOUBLE.addOptions(Context.AA_SERIES | Context.AA_TERMS)),
             "hzeta_is_2p-1075.csv", 0.75, 0.2, 106),
         T_BD_ZETA_2_POW_N1075((s, a) -> HurwitzZetaTest.zeta(s, new BigDecimal(a), null, Context.BD_DOUBLE_DOUBLE),
             "hzeta_is_2p-1075.csv", 0.002, 0.0005, 106);
 
-//        JDK Temurin 25.492-b09
-//        T_DD_ZETA_2_POW_N1075                    max        19.9135   RMS        1.25660   mean       0.161528  n  1836  (320ms)
-//        T_DD_ZETA_2_POW_N1075_SERIES             max        1.51680   RMS       0.210924   mean    -0.00947771  n  1836  (112ms)
-//        T_DD_ZETA_2_POW_N1075_AA                 max       0.655684   RMS       0.171493   mean    -0.00829713  n  1836  (97.6ms)
-//        T_BD_ZETA_2_POW_N1075                    max    0.000575613   RMS    0.000118868   mean    3.64535e-06  n  1836  (642ms)
+//        JDK Temurin 25.472-b08
+//        T_DD_ZETA_2_POW_N1075                    max        3.21055   RMS       0.231018   mean    0.000217374  n  1836  (366ms)
+//        T_DD_ZETA_2_POW_N1075_SERIES             max        1.07517   RMS       0.187002   mean     -0.0102469  n  1836  (79.5ms)
+//        T_DD_ZETA_2_POW_N1075_AA                 max       0.727524   RMS       0.166504   mean    -0.00772472  n  1836  (121ms)
+//        T_BD_ZETA_2_POW_N1075                    max    0.000957469   RMS    0.000167214   mean   -6.04968e-06  n  1836  (362ms)
 
         /** The function. */
         private final BiFunction<Integer, Double, BigDecimal> fun;
