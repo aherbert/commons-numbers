@@ -344,6 +344,12 @@ class HurwitzZetaTest {
         "hzeta_rs_domain_2p1100_2p1024.csv",
         "hzeta_rs_domain_1ma_s2p32_max_a2p-1_1m2p-53_2p108_2p0.csv",
     };
+    /** Filenames of resources used for zeta function using the regions of the
+     * domain (s, a) for integer s. */
+    private static final String[] DOMAIN_INT_RESOURCES = {
+        "hzeta_is2_1837_2p108_2p-1075.csv",
+        "hzeta_is2_1837_2p108_2p-1075_eq.csv",
+    };
 
     // For the configurable double implementation these constants are from the main class
 
@@ -1587,13 +1593,41 @@ class HurwitzZetaTest {
             Context.DD_DOUBLE_DOUBLE.addOptions(Context.AA_SERIES | Context.AA_TERMS)),
             "hzeta_is_2p-1075.csv", 0.75, 0.2, 106),
         T_BD_ZETA_2_POW_N1075((s, a) -> HurwitzZetaTest.zeta(s, new BigDecimal(a), null, Context.BD_DOUBLE_DOUBLE),
-            "hzeta_is_2p-1075.csv", 0.002, 0.0005, 106);
+            "hzeta_is_2p-1075.csv", 0.002, 0.0005, 106),
+        T_DD_ZETA_2_POW_108((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
+            Context.DD_DOUBLE_DOUBLE.withOptions(Context.EXT_POW_TERMS)),
+            "hzeta_is_2p108.csv", 0.5, 0.2, 106),
+        T_DD_ZETA_2_POW_108_SERIES((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a), Context.DD_DOUBLE_DOUBLE),
+            "hzeta_is_2p108.csv", 0.5, 0.2, 106),
+        T_DD_ZETA_2_POW_108_AA((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
+            Context.DD_DOUBLE_DOUBLE.addOptions(Context.AA_SERIES | Context.AA_TERMS)),
+            "hzeta_is_2p108.csv", 0.5, 0.2, 106),
+        T_BD_ZETA_2_POW_108((s, a) -> HurwitzZetaTest.zeta(s, new BigDecimal(a), null, Context.BD_DOUBLE_DOUBLE),
+            "hzeta_is_2p108.csv", 0.0015, 0.0001, 106),
+        T_DD_ZETA_DOMAIN((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
+            Context.DD_DOUBLE_DOUBLE.withOptions(Context.EXT_POW_TERMS)),
+            DOMAIN_INT_RESOURCES, 12, 0.4, 106),
+        T_DD_ZETA_DOMAIN_SERIES((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a), Context.DD_DOUBLE_DOUBLE),
+            DOMAIN_INT_RESOURCES, 2.1, 0.28, 106),
+        T_DD_ZETA_DOMAIN_AA((s, a) -> HurwitzZetaTest.zeta(s, DD.of(a),
+            Context.DD_DOUBLE_DOUBLE.addOptions(Context.AA_SERIES | Context.AA_TERMS)),
+            DOMAIN_INT_RESOURCES, 1.4, 0.22, 106),
+        T_BD_ZETA_DOMAIN((s, a) -> HurwitzZetaTest.zeta(s, new BigDecimal(a), null, Context.BD_DOUBLE_DOUBLE),
+            DOMAIN_INT_RESOURCES, 0.002, 0.0005, 106);
 
 //        JDK Temurin 25.472-b08
 //        T_DD_ZETA_2_POW_N1075                    max        3.21055   RMS       0.231018   mean    0.000217374  n  1836  (366ms)
 //        T_DD_ZETA_2_POW_N1075_SERIES             max        1.07517   RMS       0.187002   mean     -0.0102469  n  1836  (79.5ms)
 //        T_DD_ZETA_2_POW_N1075_AA                 max       0.727524   RMS       0.166504   mean    -0.00772472  n  1836  (121ms)
 //        T_BD_ZETA_2_POW_N1075                    max    0.000957469   RMS    0.000167214   mean   -6.04968e-06  n  1836  (362ms)
+//        T_DD_ZETA_2_POW_108                      max       0.498345   RMS       0.170130   mean     0.00257063  n  1836  (51.6ms)
+//        T_DD_ZETA_2_POW_108_SERIES               max       0.498345   RMS       0.170130   mean     0.00257063  n  1836  (31.8ms)
+//        T_DD_ZETA_2_POW_108_AA                   max       0.498345   RMS       0.170130   mean     0.00257063  n  1836  (42.6ms)
+//        T_BD_ZETA_2_POW_108                      max    0.000829996   RMS    8.29356e-05   mean   -3.30726e-06  n  1836  (189ms)
+//        T_DD_ZETA_DOMAIN                         max        11.1641   RMS       0.310596   mean     0.00962076  n 100000  (1.67e+03ms)
+//        T_DD_ZETA_DOMAIN_SERIES                  max        1.99449   RMS       0.245414   mean    -0.00191989  n 100000  (1.34e+03ms)
+//        T_DD_ZETA_DOMAIN_AA                      max        1.28957   RMS       0.200600   mean    -0.00126764  n 100000  (1.38e+03ms)
+//        T_BD_ZETA_DOMAIN                         max     0.00154672   RMS    0.000225566   mean   -4.48392e-06  n 100000  (5.88e+03ms)
 
         /** The function. */
         private final BiFunction<Integer, Double, BigDecimal> fun;
