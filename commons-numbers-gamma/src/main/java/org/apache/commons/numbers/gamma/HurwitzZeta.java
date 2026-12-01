@@ -259,8 +259,8 @@ public final class HurwitzZeta {
      * in double-double (DD) precision.
      * Uses Bernoulli number {@code B_2k} divided by {@code 2k!}.
      * Provides M=51 terms. The rising factorial overflows after k=51 for s=1065.
-     * The test suite uses max 9 before convergence on double data and
-     * 20 on double-double data.
+     * On the negative a test data the tail uses at most 9 terms with the double
+     * context (N=9) and 20 terms with the double-double context (N=15).
      */
     private static final DD[] FDD = {
         DD.ofSum(0.08333333333333333, 4.625929269271485E-18), // (1 / 6) / 2!
