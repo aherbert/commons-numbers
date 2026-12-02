@@ -31,9 +31,13 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>\[ \psi_1(x) = \zeta(2, x) \]
  *
- * <p>Negative arguments are handled using a reflection:
+ * <p>Negative arguments are handled using a decomposition of the series. With
+ * \( u = x - \lceil x \rceil \) in \( (-1, 0) \):
  *
- * <p>\[ \psi_1(1-x) = \frac{\pi^2}{\sin^2(\pi x)} - \psi_1(x)\]
+ * <p>\[ \psi_1(x) = \left[ \psi_1(1-u) - \psi_1(1-x) \right] + \psi_1(u+2) + \frac{1}{(1+u)^2} + \frac{1}{u^2} \]
+ *
+ * <p>All parts are positive. The two terms closest to zero dominate the result and are
+ * computed in extended precision.
  *
  * <p>Arguments in \( (0, 1) \) are shifted using:
  *
