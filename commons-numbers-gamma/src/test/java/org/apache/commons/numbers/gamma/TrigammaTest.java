@@ -30,8 +30,7 @@ class TrigammaTest {
     @ParameterizedTest
     @MethodSource
     void testTrigamma(double value, double expected) {
-        // Negative cases may fail at 1 ulp
-        final int ulps = value < 0 ? 2 : 1;
+        final int ulps = 1;
         final double actual = Trigamma.value(value);
         if (Double.isFinite(expected)) {
             TestUtils.assertEquals(expected, actual, ulps, null, () -> "trigamma: " + value);

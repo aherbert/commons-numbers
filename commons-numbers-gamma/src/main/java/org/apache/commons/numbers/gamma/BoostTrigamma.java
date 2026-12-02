@@ -23,6 +23,8 @@
 
 package org.apache.commons.numbers.gamma;
 
+import org.apache.commons.numbers.core.DD;
+
 /**
  * Implementation of the
  * <a href="https://en.wikipedia.org/wiki/Trigamma_function">Trigamma function</a>.
@@ -31,19 +33,25 @@ package org.apache.commons.numbers.gamma;
  * {@code c++} implementation {@code <boost/math/special_functions/trigamma.hpp>}.
  * All work is copyright to the original authors and subject to the Boost Software License.
  *
+ * <p>Modification: negative arguments are evaluated by a decomposition of the series with the
+ * two terms closest to zero in extended precision, in place of the reflection formula.
+ *
  * @see
  * <a href="https://www.boost.org/doc/libs/1_92_0/libs/math/doc/html/math_toolkit/sf_gamma/trigamma.html">
  * Boost Trigamma Function</a>
  * @since 1.4
  */
 final class BoostTrigamma {
-    /** 1/2. */
-    private static final double HALF = 0.5;
-    /** Threshold for small |x| where sin(pi * x) = pi * x. */
-    private static final double SMALL_PI_X = 1e-9;
-    /** pi^2 is correctly rounded (from pi with 50 digits) using Math.PI.
-     * It has a relative error of 0.0357 ulp. */
-    private static final double PI_SQUARED = Math.PI * Math.PI;
+    /** Threshold for the pole term {@code t^-2} to dominate the result: 2^-30.
+     * If {@code |t| < 2^-30} then {@code t^-2 > 2^60}; all other parts of the result sum
+     * to less than 4 (below 2^-58 relative) and are ignored. */
+    private static final double POLE = 0x1.0p-30;
+    /** Threshold for the pole term {@code t^-2} to overflow: 2^-512. */
+    private static final double POLE_OVERFLOW = 0x1.0p-512;
+    /** Scale for the pole term: 2^64. */
+    private static final double POLE_SCALE = 0x1.0p64;
+    /** Inverse scale for the pole term squared: 2^128. */
+    private static final double POLE_SCALE2 = 0x1.0p128;
 
     /** No instances. */
     private BoostTrigamma() {}
@@ -72,7 +80,7 @@ final class BoostTrigamma {
      */
     private static double trigammaImp(double x) {
         //
-        // Check for negative arguments and use reflection:
+        // Check for negative arguments and use a decomposition of the series:
         //
         if (x <= 0) {
             final double cx = Math.ceil(x);
@@ -82,12 +90,13 @@ final class BoostTrigamma {
                 // tend to infinity.
                 return Double.POSITIVE_INFINITY;
             }
-            // Reflect:
-            // pi^2 / sin(pi x)^2  - trigamma(1 - x)
-            return pi2sin2pi(x, cx) - trigammaPrec53(1 - x);
+            return trigammaNegative(x, cx);
         }
         double result = 0;
         if (x < 1) {
+            if (x < POLE) {
+                return poleTerm(x);
+            }
             result = 1 / (x * x);
             x += 1;
         }
@@ -163,32 +172,94 @@ final class BoostTrigamma {
     }
 
     /**
-     * Ad hoc function calculates pi^2 / sin(pi * x)^2, taking extra care near when x is
-     * near a whole number.
+     * Implementation for the trigamma function with {@code x < 0} (not an integer).
      *
-     * @param x Value (assumed to be negative)
+     * <p>With {@code u = x - ceil(x)} in {@code (-1, 0)} the series is split into the
+     * {@code n = -ceil(x)} terms below {@code u}, the two terms closest to zero
+     * {@code u^-2} and {@code (1+u)^-2}, and the terms above {@code 1+u}:
+     *
+     * <pre>
+     * trigamma(x) = [trigamma(1-u) - trigamma(1-x)] + trigamma(u+2) + 1/(1+u)^2 + 1/u^2
+     * </pre>
+     *
+     * <p>All parts are positive. The result is at least {@code pi^2 - trigamma(3/2) ~ 8.93} and
+     * is dominated by the two terms closest to zero. These are evaluated in extended precision
+     * and the parts summed in ascending order of magnitude.
+     *
+     * @param x Argument (negative, not an integer)
      * @param cx Ceiling x.
-     * @return pi^2 / sin(pi * x)^2
+     * @return trigamma(x)
      */
-    private static double pi2sin2pi(double x, double cx) {
-        // This function exploits the periodic sine function.
-        // Sine is periodic in [0, 2pi). However the magnitude of x
-        // which sets sign of sin(pi x) if ceil(x) is odd or even is not
-        // required as the result is squared. So this function only
-        // requires the half-period result in [0, pi).
-
-        // x < 0 : z in [0, 1)
-        final double z = cx - x;
-        // Note: sin(pi z) ~ pi z when z is small
-        // pi^2 / (pi z)^2 = 1 / z^2
-        if (z < SMALL_PI_X) {
-            // This result will reduce the rounding error as x -> integer
-            // and the trigamma function is a pole: it avoids squaring
-            // the rounding error of pi * z, and using the inexact pi^2 constant.
-            return 1 / (z * z);
+    private static double trigammaNegative(double x, double cx) {
+        // u in (-1, 0): exact
+        final double u = x - cx;
+        // Pole at u = 0 or 1 + u = 0 (1 + u is exact when small)
+        if (u > -POLE) {
+            return poleTerm(u);
         }
-        // sin is symmetric in (0, pi/2) and (pi/2, pi).
-        final double s = Math.sin(Math.PI * (z < HALF ? z : 1 - z));
-        return PI_SQUARED / (s * s);
+        final double y = 1 + u;
+        if (y < POLE) {
+            return poleTerm(y);
+        }
+        // Remaining terms (each at most trigamma(1) = pi^2/6 ~ 1.645)
+        double rest = trigammaPrec53(u + 2);
+        if (cx != 0) {
+            // Terms below u: sum_{j<n} (1-u+j)^-2.
+            // |x| >= 1: u is a multiple of 2^-52 and 1-u is exact.
+            rest += trigammaPrec53(1 - u) - trigammaPrec53(1 - x);
+        }
+        // Leading terms u^-2 and (1+u)^-2.
+        // 1 + u is exact if |x| >= 1; otherwise the round-off e = (1 + u) - y is applied as
+        // (y + e)^-2 ~ y^-2 (1 - 2e/y).
+        // |u| and |1 + u| >= 2^-30: the squares and their round-off are normal.
+        final double e = (1 - y) + u;
+        final double y2 = y * y;
+        final double l2 = 1 / y2;
+        final double u2 = u * u;
+        final double l1 = 1 / u2;
+        final double c = inverseSquareCorrection(y, y2, l2) - 2 * e * l2 / y +
+            inverseSquareCorrection(u, u2, l1);
+        // Ascending order of magnitude
+        return u > -0.5 ?
+            rest + c + l2 + l1 :
+            rest + c + l1 + l2;
+    }
+
+    /**
+     * Compute the pole term {@code t^-2} to double-double precision, rounded to a double.
+     * This is used when the term dominates the result: {@code |t| < 2^-30}.
+     *
+     * @param t Value (|t| < 2^-30).
+     * @return t^-2
+     */
+    private static double poleTerm(double t) {
+        if (Math.abs(t) <= POLE_OVERFLOW) {
+            return Double.POSITIVE_INFINITY;
+        }
+        // Scale (exact) so the square and its round-off are normal: |ts| in (2^-448, 2^34)
+        final double ts = t * POLE_SCALE;
+        final double t2 = ts * ts;
+        final double q = 1 / t2;
+        // Exact scaling unless the result overflows
+        return (q + inverseSquareCorrection(ts, t2, q)) * POLE_SCALE2;
+    }
+
+    /**
+     * Compute the correction {@code c} such that {@code q + c} approximates {@code 1 / t^2}
+     * to double-double precision, where {@code q = 1 / t2} and {@code t2 = t * t} are rounded.
+     *
+     * <p>With the exact square {@code t^2 = t2 + lo}:
+     * {@code 1 / (t2 + lo) = q (1 + r)} with {@code r = 1 - q t2 - q lo} to first order;
+     * {@code 1 - q t2} is computed exactly.
+     *
+     * @param t Value (|t| in [2^-448, 2^34]).
+     * @param t2 Square of t (rounded).
+     * @param q Reciprocal of t2 (rounded).
+     * @return the correction
+     */
+    private static double inverseSquareCorrection(double t, double t2, double q) {
+        final double lo = DD.ofSquare(t).lo();
+        final DD p = DD.ofProduct(q, t2);
+        return q * ((1 - p.hi() - p.lo()) - q * lo);
     }
 }

@@ -90,16 +90,16 @@ class BoostDiTrigammaTest {
         TRIGAMMA_HALF_INT_DATA(BoostTrigamma::trigamma, "trigamma_half_int_data.csv", 1.25, 0.5),
         TRIGAMMA_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_small_data.csv", 0, 0),
         TRIGAMMA_MED_DATA(BoostTrigamma::trigamma, "trigamma_medium_data.csv", 1.5, 0.5),
-        TRIGAMMA_NEG_DATA(BoostTrigamma::trigamma, "trigamma_neg_data.csv", 1.0, 0.45),
-        TRIGAMMA_NEG_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_neg_small_data.csv", 1.65, 0.40),
-        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.9, 0.5),
-        Z_TRIGAMMA_INT_DATA(x -> HurwitzZeta.value(2, x), "trigamma_int_data.csv", 1.1, 0.35),
-        Z_TRIGAMMA_HALF_INT_DATA(x -> HurwitzZeta.value(2, x), "trigamma_half_int_data.csv", 0.9, 0.3),
-        Z_TRIGAMMA_SMALL_DATA(x -> HurwitzZeta.value(2, x), "trigamma_small_data.csv", 0, 0),
-        Z_TRIGAMMA_MED_DATA(x -> HurwitzZeta.value(2, x), "trigamma_medium_data.csv", 0.9, 0.3),
-        Z_TRIGAMMA_NEG_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_data.csv", 0, 0),
-        Z_TRIGAMMA_NEG_SMALL_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_small_data.csv", 0, 0),
-        Z_TRIGAMMA_NEG_HALF_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_half_int_data.csv", 0, 0);
+        TRIGAMMA_NEG_DATA(BoostTrigamma::trigamma, "trigamma_neg_data.csv", 0.75, 0.2),
+        TRIGAMMA_NEG_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_neg_small_data.csv", 0.75, 0.2),
+        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.8, 0.3),
+        Z_TRIGAMMA_INT_DATA(BoostDiTrigammaTest::zeta2, "trigamma_int_data.csv", 1.1, 0.35),
+        Z_TRIGAMMA_HALF_INT_DATA(BoostDiTrigammaTest::zeta2, "trigamma_half_int_data.csv", 0.9, 0.3),
+        Z_TRIGAMMA_SMALL_DATA(BoostDiTrigammaTest::zeta2, "trigamma_small_data.csv", 0, 0),
+        Z_TRIGAMMA_MED_DATA(BoostDiTrigammaTest::zeta2, "trigamma_medium_data.csv", 0.9, 0.3),
+        Z_TRIGAMMA_NEG_DATA(BoostDiTrigammaTest::zeta2, "trigamma_neg_data.csv", 0, 0),
+        Z_TRIGAMMA_NEG_SMALL_DATA(BoostDiTrigammaTest::zeta2, "trigamma_neg_small_data.csv", 0, 0),
+        Z_TRIGAMMA_NEG_HALF_DATA(BoostDiTrigammaTest::zeta2, "trigamma_neg_half_int_data.csv", 0, 0);
 
 //        Example output with reporting = 0
 //        T_DIGAMMA_DATA                        max      7.93865   RMS   0.601620   mean      0.0349363  n  500
@@ -125,9 +125,9 @@ class BoostDiTrigammaTest {
 //        TRIGAMMA_HALF_INT_DATA                max      1.17836   RMS   0.457438   mean      0.0780938  n  101
 //        TRIGAMMA_SMALL_DATA                   max      0.00000   RMS    0.00000   mean        0.00000  n   99
 //        TRIGAMMA_MED_DATA                     max      1.41307   RMS   0.460636   mean     -0.0158794  n  200
-//        TRIGAMMA_NEG_DATA                     max     0.900578   RMS   0.411192   mean       0.228960  n   41
-//        TRIGAMMA_NEG_SMALL_DATA               max      1.58877   RMS   0.344048   mean    -0.00865301  n   99
-//        TRIGAMMA_NEG_HALF_DATA                max     0.841433   RMS   0.469806   mean      -0.296449  n   20
+//        TRIGAMMA_NEG_DATA                     max      0.00000   RMS    0.00000   mean        0.00000  n   41
+//        TRIGAMMA_NEG_SMALL_DATA               max      0.00000   RMS    0.00000   mean        0.00000  n   99
+//        TRIGAMMA_NEG_HALF_DATA                max     0.718255   RMS   0.250017   mean      0.0963368  n   20
 //        Z_TRIGAMMA_INT_DATA                   max      1.00897   RMS   0.328518   mean     -0.0115194  n  500
 //        Z_TRIGAMMA_HALF_INT_DATA              max     0.834470   RMS   0.290779   mean    -0.00594699  n  101
 //        Z_TRIGAMMA_SMALL_DATA                 max      0.00000   RMS    0.00000   mean        0.00000  n   99
@@ -474,6 +474,20 @@ class BoostDiTrigammaTest {
             // No sub-normals can approach MIN_VALUE (4.9e-324)
             Arguments.of(Double.MAX_VALUE, 5.56268464626800407530763909489e-309, 0)
         );
+    }
+
+    /**
+     * Compute the trigamma function using the Hurwitz zeta function {@code zeta(2, x)}.
+     * This calls the implementation for positive or negative {@code x} directly (no
+     * delegation, e.g. to the Riemann zeta function at {@code x = 1}).
+     *
+     * @param x Argument (not zero or a negative integer)
+     * @return trigamma(x)
+     */
+    private static double zeta2(double x) {
+        return x > 0 ?
+            HurwitzZeta.zetaImp(2, x) :
+            HurwitzZeta.zetaNegativeImp(2, x, Math.ceil(x));
     }
 
     @ParameterizedTest

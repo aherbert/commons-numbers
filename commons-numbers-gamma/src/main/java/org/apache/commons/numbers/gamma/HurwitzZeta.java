@@ -1170,7 +1170,8 @@ public final class HurwitzZeta {
      * @param ca Ceil(a)
      * @return zeta(s, a)
      */
-    private static double zetaNegativeImp(double s, double a, double ca) {
+    // package-private for testing using s == 2 (trigamma function)
+    static double zetaNegativeImp(double s, double a, double ca) {
         // Exponent for fractional representation
         final int[] exp = {0};
 
