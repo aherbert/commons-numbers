@@ -92,7 +92,14 @@ class BoostDiTrigammaTest {
         TRIGAMMA_MED_DATA(BoostTrigamma::trigamma, "trigamma_medium_data.csv", 1.5, 0.5),
         TRIGAMMA_NEG_DATA(BoostTrigamma::trigamma, "trigamma_neg_data.csv", 1.0, 0.45),
         TRIGAMMA_NEG_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_neg_small_data.csv", 1.65, 0.40),
-        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.9, 0.5);
+        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.9, 0.5),
+        Z_TRIGAMMA_INT_DATA(x -> HurwitzZeta.value(2, x), "trigamma_int_data.csv", 1.1, 0.35),
+        Z_TRIGAMMA_HALF_INT_DATA(x -> HurwitzZeta.value(2, x), "trigamma_half_int_data.csv", 0.9, 0.3),
+        Z_TRIGAMMA_SMALL_DATA(x -> HurwitzZeta.value(2, x), "trigamma_small_data.csv", 0, 0),
+        Z_TRIGAMMA_MED_DATA(x -> HurwitzZeta.value(2, x), "trigamma_medium_data.csv", 0.9, 0.3),
+        Z_TRIGAMMA_NEG_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_data.csv", 0, 0),
+        Z_TRIGAMMA_NEG_SMALL_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_small_data.csv", 0, 0),
+        Z_TRIGAMMA_NEG_HALF_DATA(x -> HurwitzZeta.value(2, x), "trigamma_neg_half_int_data.csv", 0, 0);
 
 //        Example output with reporting = 0
 //        T_DIGAMMA_DATA                        max      7.93865   RMS   0.601620   mean      0.0349363  n  500
@@ -121,6 +128,13 @@ class BoostDiTrigammaTest {
 //        TRIGAMMA_NEG_DATA                     max     0.900578   RMS   0.411192   mean       0.228960  n   41
 //        TRIGAMMA_NEG_SMALL_DATA               max      1.58877   RMS   0.344048   mean    -0.00865301  n   99
 //        TRIGAMMA_NEG_HALF_DATA                max     0.841433   RMS   0.469806   mean      -0.296449  n   20
+//        Z_TRIGAMMA_INT_DATA                   max      1.00897   RMS   0.328518   mean     -0.0115194  n  500
+//        Z_TRIGAMMA_HALF_INT_DATA              max     0.834470   RMS   0.290779   mean    -0.00594699  n  101
+//        Z_TRIGAMMA_SMALL_DATA                 max      0.00000   RMS    0.00000   mean        0.00000  n   99
+//        Z_TRIGAMMA_MED_DATA                   max     0.846705   RMS   0.286922   mean      0.0274811  n  200
+//        Z_TRIGAMMA_NEG_DATA                   max      0.00000   RMS    0.00000   mean        0.00000  n   41
+//        Z_TRIGAMMA_NEG_SMALL_DATA             max      0.00000   RMS    0.00000   mean        0.00000  n   99
+//        Z_TRIGAMMA_NEG_HALF_DATA              max      0.00000   RMS    0.00000   mean        0.00000  n   20
 
         /** The function. */
         private final DoubleUnaryOperator fun;
