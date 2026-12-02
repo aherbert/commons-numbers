@@ -5126,6 +5126,12 @@ class HurwitzZetaTest {
     private static boolean negativeJointRemainder;
     /** Set if the last call to {@link #zetaNegativeJoint} recomputed Z in double-double precision. */
     private static boolean negativeJointZdd;
+    /** Z = zeta(s, 1-a) in double-double precision computed by the last call to
+     * {@link #zetaNegativeJoint} (fraction, or null), with the exponent
+     * {@link #negativeJointZExp}. Reused by the double-double fallback. */
+    private static DD negativeJointZ;
+    /** Exponent of {@link #negativeJointZ}. */
+    private static int negativeJointZExp;
     /** Decision of the last call to {@link #zetaNegativeDoubleScaled}. Used for testing. */
     private static int negativeScaled;
 
@@ -5270,6 +5276,7 @@ class HurwitzZetaTest {
         negativePath = NEG_PATH_SPECIAL;
         negativeFactor = Double.NaN;
         negativeScaled = NEG_SCALED_NONE;
+        negativeJointZ = null;
         final double ca = Math.ceil(a);
         if (ca == a) {
             // The term 0^-s is infinity
@@ -5334,6 +5341,10 @@ class HurwitzZetaTest {
             }
         }
         negativePath = NEG_PATH_DD;
+        if (odd && nc.bits > 0 && nc.joint) {
+            // Double-double joint pass; reuse Z from the failed double joint pass
+            return zetaNegativeJointDD(s, a, JOINT_DD_K, negativeJointZ, negativeJointZExp);
+        }
         return zetaNegativeDD(s, a);
     }
 
@@ -5668,6 +5679,7 @@ class HurwitzZetaTest {
         negativeJointExpm1 = false;
         negativeJointRemainder = false;
         negativeJointZdd = false;
+        negativeJointZ = null;
         final double v = -x;
         // u - v = 1 + 2x (exact as a double-double)
         final DD w = DD.ofSum(1, 2 * x);
@@ -5833,6 +5845,8 @@ class HurwitzZetaTest {
             negativeJointZdd = true;
             final int[] ez = {0};
             final DD zd = zeta(s, DD.ONE.subtract(a), null, ez, Context.DD_DOUBLE_DOUBLE);
+            negativeJointZ = zd;
+            negativeJointZExp = ez[0];
             // Scaled to 2^k; the DD zeta error is ~2 eps (margin 2^-100 relative)
             final DD zk = zd.scalb(ez[0] - k);
             final double r2 = c.add(zk).hi();
@@ -5876,6 +5890,8 @@ class HurwitzZetaTest {
     private static int negativeJointDDMaxD;
     /** Minimum magnitude of a shared atanh coefficient (diagnostic). */
     private static double negativeJointDDMinD = Double.POSITIVE_INFINITY;
+    /** Tail position K of the double-double joint pass fallback. */
+    private static final int JOINT_DD_K = 12;
     /** Relative stop for the double-double joint pass (series, tail and remainder). */
     private static final double JOINT_DD_EPS = 0x1.0p-110;
 
@@ -5913,6 +5929,22 @@ class HurwitzZetaTest {
      * @return zeta(s, a)
      */
     static double zetaNegativeJointDD(int s, double a, int kTail) {
+        return zetaNegativeJointDD(s, a, kTail, null, 0);
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} when {@code a} is
+     * negative and {@code s} is odd using a joint pass in double-double precision.
+     *
+     * @param s Argument s (odd integer).
+     * @param a Argument a (not an integer or a half-integer).
+     * @param kTail Position K of the tail.
+     * @param z Z = zeta(s, 1-a) as a double-double fraction (computed if null).
+     * @param ez Exponent of Z.
+     * @return zeta(s, a)
+     * @see #zetaNegativeJointDD(int, double, int)
+     */
+    static double zetaNegativeJointDD(int s, double a, int kTail, DD z, int ez) {
         negativeJointDDK = -1;
         negativeJointDDTail = 0;
         negativeJointDDForced = false;
@@ -5965,10 +5997,12 @@ class HurwitzZetaTest {
             final double slEst = 2 * s * atanh(dh / (2.0 * k + 1));
             final boolean series = Math.abs(slEst) <= JOINT_Z0;
             final DD l = series ? jointLog(dj, d2, k) : null;
+            // E(-L) shared by the pair and the tail
+            final DD e1 = series ? expm1Neg(l) : null;
             final DD g;
             final DD fu;
             if (series) {
-                g = yp.multiply(expm1Small(l.multiply(-s)));
+                g = yp.multiply(expm1Mul(e1, s));
                 fu = null;
             } else {
                 // Two powers: u + k = (1 + k) + x (exact)
@@ -6003,7 +6037,7 @@ class HurwitzZetaTest {
             DD dsm1;
             final boolean seriesI = series;
             if (seriesI) {
-                dsm1 = ypm1.multiply(expm1Small(l.multiply(1 - s)));
+                dsm1 = ypm1.multiply(expm1Mul(e1, s - 1));
             } else {
                 if (tp == null) {
                     final DD fuk = t.pow(-s, exp);
@@ -6013,8 +6047,8 @@ class HurwitzZetaTest {
             }
             DD tail = dsm1.divide(s - 1).add(g.multiply(0.5));
             // Terms j >= 1: p = s + 2j - 1
-            final DD e2 = series ? expm1Small(l.multiply(-2)) : null;
-            DD ep = seriesI ? expm1Small(l.multiply(1 - s)) : null;
+            final DD e2 = series ? expm1Mul(e1, 2) : null;
+            DD ep = seriesI ? expm1Mul(e1, s - 1) : null;
             DD ypj = yp.multiply(iy);
             DD tpj = tp == null ? null : tp.multiply(it);
             DD q = DD.of(s);
@@ -6058,12 +6092,95 @@ class HurwitzZetaTest {
             break;
         }
         // Z = zeta(s, 1-a) (1 - a exact as a double-double)
-        final int[] ez = {0};
-        final DD zd = zeta(s, DD.ONE.subtract(a), null, ez, Context.DD_DOUBLE_DOUBLE);
+        final DD zd;
+        final int ezd;
+        if (z == null) {
+            final int[] e = {0};
+            zd = zeta(s, DD.ONE.subtract(a), null, e, Context.DD_DOUBLE_DOUBLE);
+            ezd = e[0];
+        } else {
+            zd = z;
+            ezd = ez;
+        }
         // Combine at 2^k (no overflow of the scaled C)
         final int sc = (int) Math.max(0, e0 - SCALED_D_MAX);
-        final DD r = c.scalb((int) (e0 - sc)).add(zd.scalb(ez[0] - sc));
+        final DD r = c.scalb((int) (e0 - sc)).add(zd.scalb(ezd - sc));
         return sc == 0 ? r.hi() : Math.scalb(r.hi(), sc);
+    }
+
+    /** Reciprocal factorials 1/n! in double-double precision, n in [0, 20]. */
+    private static final DD[] INV_FACTORIAL;
+
+    static {
+        INV_FACTORIAL = new DD[21];
+        double f = 1;
+        for (int n = 0; n < INV_FACTORIAL.length; n++) {
+            if (n > 0) {
+                f *= n;
+            }
+            // n! is exact for n <= 18; for larger n the 1/n! terms are below 2^-60
+            INV_FACTORIAL[n] = DD.ONE.divide(f);
+        }
+    }
+
+    /** Argument limit for the expm1 series in {@link #expm1Neg(DD)}. */
+    private static final double EXPM1_SERIES_LIMIT = 0x1.0p-12;
+
+    /**
+     * Compute {@code exp(-x) - 1} in double-double precision for small {@code |x|}.
+     *
+     * <p>The argument is halved to {@code |z| <= 2^-12}; the Taylor series uses the reciprocal
+     * factorials (no division); the result is doubled using {@code E(2z) = E(z) (2 + E(z))}
+     * (no cancellation).
+     *
+     * @param x Argument.
+     * @return expm1(-x)
+     */
+    private static DD expm1Neg(DD x) {
+        DD z = x.negate();
+        int r = 0;
+        if (Math.abs(z.hi()) > EXPM1_SERIES_LIMIT) {
+            r = Math.getExponent(z.hi()) - Math.getExponent(EXPM1_SERIES_LIMIT) + 1;
+            z = z.scalb(-r);
+        }
+        DD sum = z;
+        DD zp = z;
+        for (int n = 2; n < INV_FACTORIAL.length; n++) {
+            zp = zp.multiply(z);
+            final DD t = zp.multiply(INV_FACTORIAL[n]);
+            sum = sum.add(t);
+            if (Math.abs(t.hi()) <= JOINT_DD_EPS * Math.abs(sum.hi())) {
+                break;
+            }
+        }
+        for (int i = 0; i < r; i++) {
+            sum = sum.multiply(sum.add(2));
+        }
+        return sum;
+    }
+
+    /**
+     * Compute {@code E(n) = exp(n y) - 1} given {@code E(1) = exp(y) - 1} by binary powering
+     * using {@code E(a + b) = E(a) + E(b) + E(a) E(b)}.
+     *
+     * @param e1 E(1).
+     * @param n Multiple (n > 0).
+     * @return E(n)
+     */
+    private static DD expm1Mul(DD e1, int n) {
+        DD result = null;
+        DD base = e1;
+        int m = n;
+        for (;;) {
+            if ((m & 1) != 0) {
+                result = result == null ? base : result.add(base).add(result.multiply(base));
+            }
+            m >>>= 1;
+            if (m == 0) {
+                return result;
+            }
+            base = base.multiply(base.add(2));
+        }
     }
 
     /**
