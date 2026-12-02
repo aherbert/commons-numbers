@@ -4361,7 +4361,7 @@ class HurwitzZetaTest {
         // Intentional float comparison
         if (odd && x == -0.5) {
             // Use extended precision but evaluated with precision for a double result.
-            final DD r = zeta(s, DD.ONE.subtract(a), null, exp, Context.DD_DOUBLE);
+            final DD r = zeta(s, DD.ofDifference(1, a), null, exp, Context.DD_DOUBLE);
             return Math.scalb(r.hi(), exp[0]);
         }
 
@@ -4457,7 +4457,7 @@ class HurwitzZetaTest {
             // Take care to change the sign of a provided result for the zeta method.
             za = zeta(s, xn.negate(), pn.abs(), exp, c);
             eza = exp[0];
-            zb = zeta(s, DD.ONE.subtract(a), null, exp, c);
+            zb = zeta(s, DD.ofDifference(1, a), null, exp, c);
             ezb = exp[0];
             // Both terms are positive. Correct the sign for final addition.
             if (odd) {
@@ -5116,6 +5116,9 @@ class HurwitzZetaTest {
     private static final int JOINT_MAX_K = 30;
     /** Joint pass: maximum number of Euler-Maclaurin correction terms. */
     private static final int JOINT_M = 16;
+    /** Joint pass: maximum number of negative terms {@code m = ceil(|a|)} for the truncated form
+     * {@code zeta(s, a) = sum_{k<m} g(k) + zeta(s, u+m)} (0 to disable). Mutable for testing. */
+    private static int jointTruncateM = 12;
     /** Joint pass: log of the relative threshold for a negligible remainder (2^-60). */
     private static final double JOINT_LOG_NEGLIGIBLE = -60 * Math.log(2);
     /** Exit k of the last call to {@link #zetaNegativeJoint} (-1: early exit). Used for testing. */
@@ -5126,12 +5129,24 @@ class HurwitzZetaTest {
     private static boolean negativeJointRemainder;
     /** Set if the last call to {@link #zetaNegativeJoint} recomputed Z in double-double precision. */
     private static boolean negativeJointZdd;
-    /** Z = zeta(s, 1-a) in double-double precision computed by the last call to
+    /** Z = zeta(s, 1-a), or zeta(s, u+m) for the truncated form, in double-double precision
+     * computed by the last call to
      * {@link #zetaNegativeJoint} (fraction, or null), with the exponent
      * {@link #negativeJointZExp}. Reused by the double-double fallback. */
     private static DD negativeJointZ;
     /** Exponent of {@link #negativeJointZ}. */
     private static int negativeJointZExp;
+    /**
+     * Set the maximum number of negative terms for the truncated form of the joint pass.
+     * Used for testing.
+     *
+     * @param m Maximum number of negative terms (0 to disable).
+     * @see #zetaNegativeJointDD(int, double, int)
+     */
+    static void setJointTruncateM(int m) {
+        jointTruncateM = m;
+    }
+
     /** Decision of the last call to {@link #zetaNegativeDoubleScaled}. Used for testing. */
     private static int negativeScaled;
 
@@ -5662,7 +5677,11 @@ class HurwitzZetaTest {
      * terms are differences of powers using the same form.
      * <li>{@code Z} is computed in double precision. If the result fails the error budget only
      * because of the error of {@code Z}, {@code Z} is recomputed in double-double precision
-     * (at {@code 1 - a}, exact as a double-double) and the budget checked again.
+     * (exact argument) and the budget checked again.
+     * <li>Truncated form: if the number of negative terms {@code m = ceil(|a|)} is at most
+     * {@code jointTruncateM}, only the pairs {@code k < m} are summed (no tail) and
+     * {@code Z = zeta(s, u+m)} (the positive terms without a partner). The double-double
+     * fallback uses the same rule, so it can reuse a recomputed {@code Z}.
      * </ul>
      *
      * <p>The decisions and the error budget follow {@link #zetaNegativeDoubleScaled}; the
@@ -5740,7 +5759,15 @@ class HurwitzZetaTest {
         // Error bound of the rest and count of parts (each may be sub-normal)
         double err = 0;
         int parts = 0;
+        // Truncated form: pairs k < m, then Z = zeta(s, u+m)
+        final double nm = 1 - Math.ceil(a);
+        final boolean truncated = nm <= jointTruncateM;
+        final int kMax = truncated ? (int) nm - 1 : Integer.MAX_VALUE;
         for (int k = 1;; k++) {
+            if (k > kMax) {
+                negativeJointK = k;
+                break;
+            }
             if (k > JOINT_MAX_K) {
                 negativeJointK = k;
                 negativeScaled = NEG_SCALED_FAIL;
@@ -5768,6 +5795,11 @@ class HurwitzZetaTest {
             final double tp = useExpm1 ? 0 : HurwitzZeta.extPowxpn(x, k + 1, -s);
             final double g = jointDiff(s, l, yp, tp, useExpm1);
             parts++;
+            if (truncated) {
+                rest = rest.add(g);
+                err += Math.abs(g) * 0x1.0p-49;
+                continue;
+            }
             // Euler-Maclaurin tail of g at k: I + g(k)/2 + sum_j F_j (s)_(2j-1) D(s+2j-1)
             // with D(p) = (u+k)^-p - (v+k)^-p and I = D(s-1) / (s-1).
             final double iy = 1 / y;
@@ -5812,10 +5844,11 @@ class HurwitzZetaTest {
             rest = rest.add(g);
             err += Math.abs(g) * 0x1.0p-49;
         }
-        // Z = zeta(s, 1-a); 1 - a may be rounded
-        final double z = HurwitzZeta.zetaImp(s, 1 - a);
+        // Z = zeta(s, 1-a), or zeta(s, u+m) with u+m = (1+m)+x; the argument may be rounded
+        final DD za = truncated ? DD.ofSum(1 + nm, x) : DD.ofDifference(1, a);
+        final double z = HurwitzZeta.zetaImp(s, za.hi());
         double errZ = z * 0x1.0p-51;
-        if (DD.ofSum(1, -a).lo() != 0) {
+        if (za.lo() != 0) {
             errZ += s * 0x1.0p-53 * z;
         }
         // Parts: the pairs plus Z
@@ -5844,7 +5877,7 @@ class HurwitzZetaTest {
         if (errC <= eps * (Math.abs(r) + Math.scalb(errZ, -k))) {
             negativeJointZdd = true;
             final int[] ez = {0};
-            final DD zd = zeta(s, DD.ONE.subtract(a), null, ez, Context.DD_DOUBLE_DOUBLE);
+            final DD zd = zeta(s, za, null, ez, Context.DD_DOUBLE_DOUBLE);
             negativeJointZ = zd;
             negativeJointZExp = ez[0];
             // Scaled to 2^k; the DD zeta error is ~2 eps (margin 2^-100 relative)
@@ -5923,6 +5956,13 @@ class HurwitzZetaTest {
      * <p>The cancellation of the pairs is avoided: the remaining cancellation is between
      * {@code C} and {@code Z}.
      *
+     * <p>Truncated form: with {@code m = ceil(|a|)} negative terms and
+     * {@code m <= jointTruncateM}, only the pairs {@code k < m} are summed (no tail) and
+     * {@code Z = zeta(s, u+m)} holds the positive terms without a partner:
+     * {@code zeta(s, a) = sum_{k<m} g(k) + zeta(s, u+m)}. The pairs {@code k >= m} have the
+     * sign of {@code C} and the opposite sign to {@code Z}: moving them reduces both parts
+     * (no larger cancellation). A remainder exit at {@code k} is valid for either form.
+     *
      * @param s Argument s (odd integer).
      * @param a Argument a (not an integer or a half-integer).
      * @param kTail Position K of the tail.
@@ -5939,7 +5979,8 @@ class HurwitzZetaTest {
      * @param s Argument s (odd integer).
      * @param a Argument a (not an integer or a half-integer).
      * @param kTail Position K of the tail.
-     * @param z Z = zeta(s, 1-a) as a double-double fraction (computed if null).
+     * @param z Z = zeta(s, 1-a), or zeta(s, u+m) for the truncated form, as a double-double
+     * fraction (computed if null).
      * @param ez Exponent of Z.
      * @return zeta(s, a)
      * @see #zetaNegativeJointDD(int, double, int)
@@ -5968,6 +6009,10 @@ class HurwitzZetaTest {
         DD c = DD.ZERO;
         final double dist = Math.min(1 + x, v);
         final double logW = Math.log(Math.abs(dh));
+        // Truncated form: pairs k < m, then Z = zeta(s, u+m)
+        final double nm = 1 - Math.ceil(a);
+        final boolean truncated = nm <= jointTruncateM;
+        final int kMax = truncated ? (int) nm - 1 : Integer.MAX_VALUE;
         for (int k = 0;; k++) {
             if (k > 0) {
                 // Remainder bound (see zetaNegativeJoint), relative to |C| (no cancellation in C)
@@ -6017,6 +6062,14 @@ class HurwitzZetaTest {
                 }
                 fu = fuk.scalb((int) Math.max(euk - e0, -2000));
                 g = fu.subtract(yp);
+            }
+            if (truncated) {
+                c = c.add(g);
+                if (k == kMax) {
+                    negativeJointDDK = k;
+                    break;
+                }
+                continue;
             }
             if (k < kTail) {
                 c = c.add(g);
@@ -6091,12 +6144,13 @@ class HurwitzZetaTest {
             c = c.add(tail);
             break;
         }
-        // Z = zeta(s, 1-a) (1 - a exact as a double-double)
+        // Z = zeta(s, 1-a), or zeta(s, u+m) with u+m = (1+m)+x (exact as a double-double)
         final DD zd;
         final int ezd;
         if (z == null) {
             final int[] e = {0};
-            zd = zeta(s, DD.ONE.subtract(a), null, e, Context.DD_DOUBLE_DOUBLE);
+            final DD za = truncated ? DD.ofSum(1 + nm, x) : DD.ofDifference(1, a);
+            zd = zeta(s, za, null, e, Context.DD_DOUBLE_DOUBLE);
             ezd = e[0];
         } else {
             zd = z;
