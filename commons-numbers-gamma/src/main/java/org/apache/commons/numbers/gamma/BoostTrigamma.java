@@ -33,8 +33,9 @@ import org.apache.commons.numbers.core.DD;
  * {@code c++} implementation {@code <boost/math/special_functions/trigamma.hpp>}.
  * All work is copyright to the original authors and subject to the Boost Software License.
  *
- * <p>Modification: negative arguments are evaluated by a decomposition of the series with the
- * two terms closest to zero in extended precision, in place of the reflection formula.
+ * <p>Modifications: negative arguments are evaluated by a decomposition of the series with the
+ * two terms closest to zero in extended precision, in place of the reflection formula; positive
+ * arguments evaluate the final steps of the rational approximations in extended precision.
  *
  * @see
  * <a href="https://www.boost.org/doc/libs/1_92_0/libs/math/doc/html/math_toolkit/sf_gamma/trigamma.html">
@@ -75,6 +76,29 @@ final class BoostTrigamma {
      * Implementation for the trigamma function.
      * Adapted from {@code boost::math::detail::trigamma_imp}.
      *
+     * <p>Modifications:
+     * <ul>
+     * <li>{@code x <= 0} does not use the reflection identity
+     * tri(1-x) + tri(x) = pi^2 / sin^2(pi x). The trigonometric term has a relative error of
+     * several ulp (pi is inexact, and the product, sine, square and division are rounded),
+     * measured up to 4.3 ulp in the result. The series is decomposed into parts with the two
+     * terms closest to the pole in extended precision.
+     * <li>The poles are dominated by a single term u^-2 as u approaches zero. If
+     * |u| < 2^-30 only this term is computed (the other parts are below 0.013 ulp).
+     * <li>{@code x > 0} uses the Boost rational approximations p / q. These are accurate to
+     * below double precision (approximation error < 0.2 ulp of the result, measured). The
+     * rounding error of p / q evaluated in double precision is reduced by its share of the
+     * result. The main source of error was the final steps combining p / q with the constant
+     * and dividing by x or x^2 (up to 2.3 ulp). These are evaluated in double-double precision
+     * with a single final rounding.
+     * <li>{@code x < 1} evaluates x^-2 in extended precision for the shift to the region [1, 2]
+     * for the rational function. As x approaches 0 this term contains most of the error.
+     * The rounding of 1 + x is not corrected (max 1.3 ulp).
+     * </ul>
+     *
+     * <p>The extended precision adds a few nanoseconds to the runtime; double-double
+     * products benefit from hardware FMA.
+     *
      * @param x Argument.
      * @return trigamma(x)
      */
@@ -92,15 +116,18 @@ final class BoostTrigamma {
             }
             return trigammaNegative(x, cx);
         }
-        double result = 0;
         if (x < 1) {
             if (x < POLE) {
                 return poleTerm(x);
             }
-            result = 1 / (x * x);
-            x += 1;
+            // trigamma(x) = x^-2 + trigamma(1 + x).
+            // Leading term x^-2 in double-double precision.
+            final double x2 = x * x;
+            final double l = 1 / x2;
+            final double c = inverseSquareCorrection(x, x2, l);
+            return c + trigammaPrec53(1 + x) + l;
         }
-        return result + trigammaPrec53(x);
+        return trigammaPrec53(x);
     }
 
     /**
@@ -108,7 +135,15 @@ final class BoostTrigamma {
      * Adapted from {@code boost::math::detail::trigamma_prec} for
      * 53-bit precision.
      *
-     * @param x Argument in [1, 2]
+     * <p>Modification:
+     * <ul>
+     * <li>The Boost rational approximations p / q are accurate to below double precision.
+     * The final steps combining p / q with the constant and dividing by x or x^2 were the main
+     * source of error. These are evaluated in double-double precision with a single final
+     * rounding. The original double precision evaluation is shown in a comment.
+     * </ul>
+     *
+     * @param x Argument (x >= 1).
      * @return trigamma(x)
      */
     private static double trigammaPrec53(double x) {
@@ -128,7 +163,8 @@ final class BoostTrigamma {
             q =      4.5208926987851437 + q * x;
             q =      3.4535389668541151 + q * x;
             q =                     1.0 + q * x;
-            return (2.1093254089355469 + p / q) / (x * x);
+            // (2.1093254089355469 + p / q) / (x * x)
+            return c1PlusRDivX2(p / q, x);
         }
         final double y = 1 / x;
         if (x <= 4) {
@@ -147,7 +183,8 @@ final class BoostTrigamma {
             q =      4.1681660554090917 + q * y;
             q =      2.8822787662376169 + q * y;
             q =                     1.0 + q * y;
-            return (1 + p / q) / x;
+            // (1 + p / q) / x
+            return onePlusRDivX(p / q, x, y);
         }
         // Maximum Deviation Found:                     6.896e-018
         // Expected Error Term :                       -6.895e-018
@@ -168,7 +205,58 @@ final class BoostTrigamma {
         q =   4.4290431747556469 + q * y;
         q =   1.7021215452463932 + q * y;
         q =                  1.0 + q * y;
-        return (1 + p / q) / x;
+        // (1 + p / q) / x
+        return onePlusRDivX(p / q, x, y);
+    }
+
+    /**
+     * Compute {@code (C1 + r) / x^2} with {@code C1 = 2.1093254089355469}.
+     *
+     * <p>The sum {@code C1 + r} and the reciprocal {@code 1 / x^2} are represented in
+     * double-double precision and multiplied; the result is rounded once.
+     *
+     * @param r Value (|r| < C1).
+     * @param x Argument in [1, 2].
+     * @return (C1 + r) / x^2
+     */
+    private static double c1PlusRDivX2(double r, double x) {
+        final double c1 = 2.1093254089355469;
+        // s + e = C1 + r (fast two-sum: |r| < C1)
+        final double s = c1 + r;
+        final double e = (c1 - s) + r;
+        // q + c = 1 / x^2
+        final double x2 = x * x;
+        final double q = 1 / x2;
+        final double c = inverseSquareCorrection(x, x2, q);
+        // (s + e) * (q + c)
+        final DD sq = DD.ofProduct(s, q);
+        return sq.hi() + (sq.lo() + (s * c + e * q));
+    }
+
+    /**
+     * Compute {@code (1 + r) / x} using the reciprocal {@code y = 1 / x} (rounded).
+     *
+     * <p>The sum {@code 1 + r} and the reciprocal are represented in double-double precision
+     * and multiplied; the result is rounded once. With the exact residual
+     * {@code d = 1 - x y}, {@code 1 / x = y / (1 - d) ~ y (1 + d)} (the omitted
+     * {@code d^2} is below 2^-105).
+     *
+     * @param r Value (|r| < 1).
+     * @param x Argument.
+     * @param y Reciprocal of x (rounded).
+     * @return (1 + r) / x
+     */
+    private static double onePlusRDivX(double r, double x, double y) {
+        // s + e = 1 + r (fast two-sum: |r| < 1)
+        final double s = 1 + r;
+        final double e = (1 - s) + r;
+        // y + yl = 1 / x. The residual 1 - x y is exact: 1 - xy.hi is exact (Sterbenz)
+        // and the result is representable.
+        final DD xy = DD.ofProduct(x, y);
+        final double yl = y * ((1 - xy.hi()) - xy.lo());
+        // (s + e) * (y + yl)
+        final DD sy = DD.ofProduct(s, y);
+        return sy.hi() + (sy.lo() + (s * yl + e * y));
     }
 
     /**
