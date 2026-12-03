@@ -1441,11 +1441,11 @@ class HurwitzZetaTest {
         ZETA_DOMAIN(HurwitzZeta::value, DOMAIN_RESOURCES, 2.0, 0.5),
         // Random samples from the domain a < 1 (measured max 1.37, RMS 0.318)
         ZETA_DOMAIN_A01(HurwitzZeta::value, DOMAIN_A01_RESOURCES, 1.5, 0.35),
-        // Negative a
-        ZETA_S2_4_N_A1_15(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0.5_p0x1p-1.csv", 0.55, 0.07),
-        ZETA_S2_4_N_A40_99(HurwitzZeta::value, "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 0.55, 0.07),
-        ZETA_S2_4_N_A1_15_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0x1p-30.csv", 0, 0),
-        ZETA_S2_4_N_A1_15_HALF_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0.5_p0x1p-30.csv", 0.53, 0.07),
+        // Negative a. Note: s = 2 is computed using Trigamma (max ~0.95 ulp; s = 4 is ~0.5 ulp).
+        ZETA_S2_4_N_A1_15(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0.5_p0x1p-1.csv", 1.0, 0.2),
+        ZETA_S2_4_N_A40_99(HurwitzZeta::value, "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 1.0, 0.2),
+        ZETA_S2_4_N_A1_15_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0x1p-30.csv", 0.55, 0.02),
+        ZETA_S2_4_N_A1_15_HALF_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0.5_p0x1p-30.csv", 0.8, 0.2),
         ZETA_S3_5_N_A1_15(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0.5_p0x1p-1.csv", 0, 0),
         ZETA_S3_5_N_A40_99(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-1.csv", 0, 0),
         ZETA_S3_5_N_A1_15_B30(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0x1p-30.csv", 0, 0),
@@ -1453,12 +1453,12 @@ class HurwitzZetaTest {
         ZETA_S3_5_N_A40_99_HALF_B30(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
         ZETA_S6_50_N_A400_999_HALF_B3(HurwitzZeta::value, "hzeta_s6_50_na400_999_p0.5_p0x1p-3.csv", 0.52, 0.1),
         ZETA_S7_51_N_A400_999_HALF_B3(HurwitzZeta::value, "hzeta_s7_51_na400_999_p0.5_p0x1p-3.csv", 1, 0),
-        // Random samples from the domain a < 0 where the result is finite (measured max 0.525,
-        // RMS 0.010)
-        ZETA_DOMAIN_NA(HurwitzZeta::value, DOMAIN_NA_RESOURCES, 0.6, 0.02),
-        // Random samples with a spread of cancellation (odd s) or rho (even s) (measured max 0.515,
-        // RMS 0.016)
-        ZETA_DOMAIN_NA_CANCELLATION(HurwitzZeta::value, DOMAIN_NA_CANCELLATION_RESOURCES, 0.6, 0.02),
+        // Random samples from the domain a < 0 where the result is finite (measured max 0.873,
+        // RMS 0.034; the max is s = 2 (Trigamma), other s max 0.525)
+        ZETA_DOMAIN_NA(HurwitzZeta::value, DOMAIN_NA_RESOURCES, 1.0, 0.05),
+        // Random samples with a spread of cancellation (odd s) or rho (even s) (measured max 0.883,
+        // RMS 0.044; the max is s = 2 (Trigamma), other s max 0.515)
+        ZETA_DOMAIN_NA_CANCELLATION(HurwitzZeta::value, DOMAIN_NA_CANCELLATION_RESOURCES, 1.0, 0.05),
         // Special points: overflow edge; exact half-integers with sub-normal and zero results
         // (measured max 0.745, RMS 0.031; the max is a sub-normal result)
         ZETA_DOMAIN_NA_SPECIAL(HurwitzZeta::value, DOMAIN_NA_SPECIAL_RESOURCES, 1.0, 0.05),
@@ -1504,10 +1504,10 @@ class HurwitzZetaTest {
 //        ZETA_2_POW_N1075                         max       0.500000   RMS      0.0250063   mean    -0.00125063  n  1999  (4.33ms)
 //        ZETA_2_POW_1024                          max       0.995327   RMS       0.146570   mean     -0.0121086  n  2932  (3.99ms)
 //        ZETA_DOMAIN                              max        1.96329   RMS       0.428365   mean     0.00334990  n 50000  (531ms)
-//        ZETA_S2_4_N_A1_15                        max       0.518098   RMS      0.0402256   mean    -0.00218941  n  3000  (54.3ms)
-//        ZETA_S2_4_N_A40_99                       max       0.527688   RMS      0.0523742   mean    -0.00135787  n  3000  (86.5ms)
-//        ZETA_S2_4_N_A1_15_B30                    max        0.00000   RMS        0.00000   mean        0.00000  n  3000  (28.5ms)
-//        ZETA_S2_4_N_A1_15_HALF_B30               max       0.511209   RMS      0.0503863   mean   -0.000326508  n  3000  (36.4ms)
+//        ZETA_S2_4_N_A1_15                        max       0.949496   RMS       0.148541   mean    0.000791914  n  3000  (9.29ms)
+//        ZETA_S2_4_N_A40_99                       max       0.922785   RMS       0.162374   mean    -0.00288761  n  3000  (9.94ms)
+//        ZETA_S2_4_N_A1_15_B30                    max       0.509646   RMS      0.0130399   mean   -0.000336673  n  3000  (4.59ms)
+//        ZETA_S2_4_N_A1_15_HALF_B30               max       0.722213   RMS       0.163069   mean     0.00255360  n  3000  (7.03ms)
 //        ZETA_S3_5_N_A1_15                        max        0.00000   RMS        0.00000   mean        0.00000  n  3000  (60.7ms)
 //        ZETA_S3_5_N_A40_99                       max        0.00000   RMS        0.00000   mean        0.00000  n  3000  (94.8ms)
 //        ZETA_S3_5_N_A1_15_B30                    max        0.00000   RMS        0.00000   mean        0.00000  n  3000  (22.5ms)
@@ -7324,6 +7324,27 @@ class HurwitzZetaTest {
         Assertions.assertEquals(z, HurwitzZeta.value(s, a));
     }
 
+    /**
+     * Test the special cases for {@code s = 2} match those for {@code s = 4}. The function
+     * with {@code s = 2} is computed using {@link Trigamma}; {@code s = 4} is computed using
+     * the zeta implementation. Both are even integers and have the same rules for the poles
+     * at zero and the negative integers, and for non-finite {@code a}. A non-integer negative
+     * {@code a} must be finite and positive for both.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -0.0, -1, -2, -63, -0x1.0p52, -9007199254740990.0, -1e300,
+        -0.5, -1.5, -1e-300, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN})
+    void testZetaSpecialEvenS(double a) {
+        final double z2 = HurwitzZeta.value(2, a);
+        final double z4 = HurwitzZeta.value(4, a);
+        if (Double.isFinite(z4) && z4 != 0) {
+            Assertions.assertTrue(z2 > 0 && Double.isFinite(z2),
+                () -> "zeta(2, " + a + ") = " + z2 + ", zeta(4, " + a + ") = " + z4);
+        } else {
+            Assertions.assertEquals(z4, z2, () -> "zeta(2, " + a + ") != zeta(4, " + a + ")");
+        }
+    }
+
     @ParameterizedTest
     @MethodSource
     void testZetaExtremes(double s, double a, double z) {
@@ -7372,7 +7393,7 @@ class HurwitzZetaTest {
     @ParameterizedTest
     @ValueSource(doubles = {1.0000000000000002, 1.5, 2, 4, 16, 36, 52.99999999999999, 53,
         53.000000000670404, 53.00000000067041, 64, 349.99999999999994, 350, 1e10, Double.MAX_VALUE})
-    void testZetaMonotonicAtOne(double s) {
+    void testZetaMonotonicAtA1(double s) {
         final double below1 = Math.nextDown(1.0);
         final double above1 = Math.nextUp(1.0);
         final double z0 = HurwitzZeta.value(s, below1);
@@ -7380,6 +7401,38 @@ class HurwitzZetaTest {
         final double z2 = HurwitzZeta.value(s, above1);
         Assertions.assertTrue(z0 >= z1, () -> "zeta(s, below1) < zeta(s, 1): " + z0 + " < " + z1);
         Assertions.assertTrue(z1 >= z2, () -> "zeta(s, 1) < zeta(s, above1): " + z1 + " < " + z2);
+    }
+
+    /**
+     * Test the function is monotonic in {@code s} at {@code s = 2}, where the evaluation
+     * switches to the trigamma function. Uses {@code zeta(below2, a)}, {@code zeta(2, a)} and
+     * {@code zeta(above2, a)}, where {@code below2} and {@code above2} are the doubles adjacent
+     * to 2. The derivative in {@code s} is zero at {@code a ~ 0.6526}: zeta is increasing in
+     * {@code s} below this (the term {@code a^-s} dominates) and decreasing above.
+     *
+     * <p>The values of {@code a} are the switch points of the trigamma evaluation (the pole
+     * term below 2^-30; the shift of (0, 1) to [1, 2]; the rational functions on [1, 2],
+     * (2, 4] and above 4), the Riemann zeta function at {@code a = 1}, and large {@code a}.
+     * Each changes the result by about 1 ulp or more per ulp of {@code s}. Values of
+     * {@code a} near 0.65, where zeta is flat in {@code s}, are not used: an ulp error in the
+     * result can be larger than the change.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0x1.0p-30, 1e-3, 1, 1.5, 1.9999999999999998, 2, 2.0000000000000004, 3, 4,
+        4.000000000000001, 8, 0x1.0p20, 0x1.0p53, 1e300})
+    void testZetaMonotonicAtS2(double a) {
+        final double below2 = Math.nextDown(2.0);
+        final double above2 = Math.nextUp(2.0);
+        final double z0 = HurwitzZeta.value(below2, a);
+        final double z1 = HurwitzZeta.value(2, a);
+        final double z2 = HurwitzZeta.value(above2, a);
+        if (a < 0.6525758055138013) {
+            Assertions.assertTrue(z0 <= z1, () -> "zeta(below2, a) > zeta(2, a): " + z0 + " > " + z1);
+            Assertions.assertTrue(z1 <= z2, () -> "zeta(2, a) > zeta(above2, a): " + z1 + " > " + z2);
+        } else {
+            Assertions.assertTrue(z0 >= z1, () -> "zeta(below2, a) < zeta(2, a): " + z0 + " < " + z1);
+            Assertions.assertTrue(z1 >= z2, () -> "zeta(2, a) < zeta(above2, a): " + z1 + " < " + z2);
+        }
     }
 
     /**
@@ -7402,7 +7455,7 @@ class HurwitzZetaTest {
     @ParameterizedTest
     @ValueSource(ints = {3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 25, 29, 31, 33, 51, 101, 255, 383, 511,
         1023, 1065, 1067, 1851})
-    void testZetaMonotonicAtHalfInteger(int s) {
+    void testZetaMonotonicWithOddSAtNegativeHalfIntegerA(int s) {
         final ArrayList<Double> list = new ArrayList<>();
         for (int n = 0; n <= 100; n++) {
             list.add(n + 0.5);
@@ -7460,23 +7513,6 @@ class HurwitzZetaTest {
         // Cannot be called with s < 1
         Assumptions.assumeTrue(s >= 1);
         assertClose(HurwitzZeta::value, s, 1.0, z, ulp);
-    }
-
-    /**
-     * Spot tests for the zeta function using {@code s = 2}. Uses data from the trigamma test
-     * for a polygamma (psi) implementation:
-     * <pre>
-     * psi(n, x) = (-1)^(n+1) n! zeta(n+1, x).
-     * psi(1, x) = -1^2 * 1! * zeta(2, x)
-     *           = zeta(2, x)
-     * </pre>
-     */
-    @ParameterizedTest
-    @MethodSource(value = "org.apache.commons.numbers.gamma.TrigammaTest#testTrigamma")
-    void testZetaTrigamma(double x, double expected) {
-        // Note: The Trigamma function passes with relative/absolute error 1e-9.
-        // The zeta function is within 1 ULP.
-        TestUtils.assertEquals(expected, HurwitzZeta.value(2, x), 1, null, () -> Double.toString(x));
     }
 
     /**

@@ -31,6 +31,9 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>\[ \psi_1(x) = \zeta(2, x) \]
  *
+ * <p>{@link HurwitzZeta#value(double, double) HurwitzZeta.value(2, x)} is computed using
+ * this function.
+ *
  * <p>Negative arguments are handled using a decomposition of the series. With
  * \( u = x - \lceil x \rceil \) in \( (-1, 0) \):
  *

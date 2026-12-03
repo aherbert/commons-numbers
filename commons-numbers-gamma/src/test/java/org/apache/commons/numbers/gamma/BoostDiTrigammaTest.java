@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.EnumSource.Mode;
 
 /**
@@ -495,6 +496,67 @@ class BoostDiTrigammaTest {
     @Order(2)
     void testTrigamma(TestCase tc) {
         assertFunction(tc);
+    }
+
+    /**
+     * Test the function is monotonic around the points where the evaluation changes method
+     * for {@code x > 0}: the pole term for {@code x < 2^-30}; the shift of {@code (0, 1)} to
+     * {@code [1, 2]}; and the rational function intervals. The function is decreasing.
+     *
+     * @param x Point where the evaluation method changes.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0x1.0p-30, 1, 2, 4})
+    void testTrigammaMonotonicPositive(double x) {
+        assertMonotonic(x, false);
+    }
+
+    /**
+     * Test the function is monotonic around the points where the evaluation changes method
+     * for {@code x < 0}: the pole term for {@code u = x - ceil(x) > -2^-30} (below the pole at
+     * {@code -n}, increasing) and for {@code 1 + u < 2^-30} (above the pole at {@code -n-1},
+     * decreasing).
+     *
+     * @param n Pole at {@code -n}.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 63, 16383})
+    void testTrigammaMonotonicNegative(int n) {
+        final double t = 0x1.0p-30;
+        assertMonotonic(-n - t, true);
+        assertMonotonic(-n - 1 + t, false);
+    }
+
+    /**
+     * Assert the function is monotonic in a window of +/-64 ulp around x.
+     *
+     * <p>The function value changes by less than 1 ulp per ulp of {@code x} in some regions;
+     * a result with an error of 1 ulp may then be out of order with a neighbour. This checks
+     * a small window around a method switch for a discontinuity. The window must not contain
+     * a pole.
+     *
+     * @param x Point where the evaluation method changes.
+     * @param increasing True if the function is increasing at x.
+     */
+    private static void assertMonotonic(double x, boolean increasing) {
+        final int k = 64;
+        double v = x;
+        for (int i = 0; i < k; i++) {
+            v = Math.nextDown(v);
+        }
+        double prev = BoostTrigamma.trigamma(v);
+        for (int i = 0; i < 2 * k; i++) {
+            v = Math.nextUp(v);
+            final double y = BoostTrigamma.trigamma(v);
+            final double x0 = v;
+            final double y0 = prev;
+            if (increasing) {
+                Assertions.assertTrue(y >= y0, () -> "Not increasing at " + x0 + ": " + y0 + " > " + y);
+            } else {
+                Assertions.assertTrue(y <= y0, () -> "Not decreasing at " + x0 + ": " + y0 + " < " + y);
+            }
+            prev = y;
+        }
     }
 
     /**
