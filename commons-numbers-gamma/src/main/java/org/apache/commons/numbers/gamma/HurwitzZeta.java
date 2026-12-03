@@ -580,6 +580,10 @@ public final class HurwitzZeta {
      * The special case of the Riemann zeta function with \( a = 1 \) may be evaluated for
      * \( s \lt 1 \) using {@link RiemannZeta#value(double)}.
      *
+     * <p>The special case \( s = 2 \) is the trigamma function \( \psi_1(a) \) and is
+     * computed using {@link Trigamma#value(double)}. The special case \( a = 1 \) with
+     * \( s \gt 1 \) is computed using {@link RiemannZeta#value(double)}.
+     *
      * @param s Argument.
      * @param a Argument.
      * @see Math#pow(double, double)
@@ -593,6 +597,12 @@ public final class HurwitzZeta {
         }
         // s >= 1
         // a > -infinity
+        // Use the faster Trigamma function if applicable (accuracy is similar).
+        // Creates a consistent output between zeta(2, a) and trigamma(a).
+        // Domain validation is consistent between the functions.
+        if (s == 2) {
+            return Trigamma.value(a);
+        }
         if (Double.doubleToRawLongBits(a) < 0) {
             // a <= -0.0: requires integer s.
             // pow(a + k, -s) is complex for negative a + k when s is non-integer.
