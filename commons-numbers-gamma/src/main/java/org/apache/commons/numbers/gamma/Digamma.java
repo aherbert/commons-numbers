@@ -24,7 +24,7 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>\[ \psi(x) = \frac{d}{dx}(\ln \Gamma(x)) = \frac{\Gamma^\prime(x)}{\Gamma(x)} \]
  *
- * <p>Negative arguments are handled using a reflection to make \( x \) positive:
+ * <p>Arguments \( x \le -1 \) are handled using a reflection to make \( x \) positive:
  *
  * <p>\[ \psi(1-x) = \psi(x) + \frac{\pi}{\tan(\pi x)} \]
  *
@@ -34,7 +34,7 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>where \( B_{2n} \) is a Bernoulli number. Note that the expansion is divergent after
  * a small number of terms, and the exact point of divergence depends on \( x \). The
- * expansion can be truncated at a term too small to effect the result. Here the limit
+ * expansion can be truncated at a term too small to affect the result. Here the limit
  * is chosen as \( x = 10 \) and the summation evaluated as a polynomial in \( 1 / x^2 \).
  *
  * <p>For \( x \lt 10 \) the argument is shifted to \( [1, 2] \)
@@ -43,10 +43,16 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>\[ \psi(x + 1) = \psi(x) + \frac{1}{x} \]
  *
- * <p>For negative \( x \) the digamma function transitions between positive and negative
- * infinity between each integer value. Poles at integer \( -x \) are undefined.
- * Negative \( x \) will be increasingly inaccurate close to each root between neighbouring
- * integers due to cancellation of positive and negative terms.
+ * <p>The non-positive integers \( x = 0, -1, -2, \ldots \) are poles. For negative
+ * \( x \) the function increases from negative to positive infinity between each pair of
+ * consecutive integers, so each interval contains one root.
+ *
+ * <p>Near each negative root the result is computed from terms that cancel, and the relative
+ * error grows as the result approaches zero (it is unbounded at the root); the absolute error
+ * remains small, a few ulp of the largest term. For example, errors of several hundred ulp
+ * are observed where the terms are ~250 times the result. The reflection uses
+ * {@link Math#tan(double)}; near the roots the result may differ between JVMs by more than
+ * one ulp.
  *
  * <p>This code has been adapted from:
  * <ul>
