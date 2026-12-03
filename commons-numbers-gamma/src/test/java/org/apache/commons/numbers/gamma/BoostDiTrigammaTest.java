@@ -86,13 +86,13 @@ class BoostDiTrigammaTest {
         T_TRIGAMMA_NEG_DATA(BoostDiTrigammaTest.Trigamma13::value, "trigamma_neg_data.csv", 14000, 7000),
         T_TRIGAMMA_NEG_SMALL_DATA(BoostDiTrigammaTest.Trigamma13::value, "trigamma_neg_small_data.csv", 22, 2.5),
         T_TRIGAMMA_NEG_HALF_DATA(BoostDiTrigammaTest.Trigamma13::value, "trigamma_neg_half_int_data.csv", 37, 37),
-        TRIGAMMA_INT_DATA(BoostTrigamma::trigamma, "trigamma_int_data.csv", 1.45, 0.5),
-        TRIGAMMA_HALF_INT_DATA(BoostTrigamma::trigamma, "trigamma_half_int_data.csv", 1.25, 0.5),
+        TRIGAMMA_INT_DATA(BoostTrigamma::trigamma, "trigamma_int_data.csv", 0.8, 0.15),
+        TRIGAMMA_HALF_INT_DATA(BoostTrigamma::trigamma, "trigamma_half_int_data.csv", 0.6, 0.2),
         TRIGAMMA_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_small_data.csv", 0, 0),
-        TRIGAMMA_MED_DATA(BoostTrigamma::trigamma, "trigamma_medium_data.csv", 1.5, 0.5),
-        TRIGAMMA_NEG_DATA(BoostTrigamma::trigamma, "trigamma_neg_data.csv", 0.75, 0.2),
-        TRIGAMMA_NEG_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_neg_small_data.csv", 0.75, 0.2),
-        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.8, 0.3),
+        TRIGAMMA_MED_DATA(BoostTrigamma::trigamma, "trigamma_medium_data.csv", 0.9, 0.25),
+        TRIGAMMA_NEG_DATA(BoostTrigamma::trigamma, "trigamma_neg_data.csv", 0, 0),
+        TRIGAMMA_NEG_SMALL_DATA(BoostTrigamma::trigamma, "trigamma_neg_small_data.csv", 0, 0),
+        TRIGAMMA_NEG_HALF_DATA(BoostTrigamma::trigamma, "trigamma_neg_half_int_data.csv", 0.7, 0.2),
         Z_TRIGAMMA_INT_DATA(BoostDiTrigammaTest::zeta2, "trigamma_int_data.csv", 1.1, 0.35),
         Z_TRIGAMMA_HALF_INT_DATA(BoostDiTrigammaTest::zeta2, "trigamma_half_int_data.csv", 0.9, 0.3),
         Z_TRIGAMMA_SMALL_DATA(BoostDiTrigammaTest::zeta2, "trigamma_small_data.csv", 0, 0),
@@ -121,13 +121,13 @@ class BoostDiTrigammaTest {
 //        T_TRIGAMMA_NEG_DATA                   max      13354.0   RMS    6035.51   mean        411.373  n   41
 //        T_TRIGAMMA_NEG_SMALL_DATA             max      20.0821   RMS    2.07840   mean       0.239588  n   99
 //        T_TRIGAMMA_NEG_HALF_DATA              max      36.8791   RMS    36.4224   mean        36.4213  n   20
-//        TRIGAMMA_INT_DATA                     max      1.37569   RMS   0.447972   mean     -0.0137117  n  500
-//        TRIGAMMA_HALF_INT_DATA                max      1.17836   RMS   0.457438   mean      0.0780938  n  101
+//        TRIGAMMA_INT_DATA                     max     0.726121   RMS  0.0995506   mean     -0.0132998  n  500
+//        TRIGAMMA_HALF_INT_DATA                max     0.556071   RMS   0.139922   mean    -0.00559042  n  101
 //        TRIGAMMA_SMALL_DATA                   max      0.00000   RMS    0.00000   mean        0.00000  n   99
-//        TRIGAMMA_MED_DATA                     max      1.41307   RMS   0.460636   mean     -0.0158794  n  200
+//        TRIGAMMA_MED_DATA                     max     0.873412   RMS   0.224245   mean      0.0390368  n  200
 //        TRIGAMMA_NEG_DATA                     max      0.00000   RMS    0.00000   mean        0.00000  n   41
 //        TRIGAMMA_NEG_SMALL_DATA               max      0.00000   RMS    0.00000   mean        0.00000  n   99
-//        TRIGAMMA_NEG_HALF_DATA                max     0.718255   RMS   0.250017   mean      0.0963368  n   20
+//        TRIGAMMA_NEG_HALF_DATA                max     0.649331   RMS   0.191609   mean      0.0604240  n   20
 //        Z_TRIGAMMA_INT_DATA                   max      1.00897   RMS   0.328518   mean     -0.0115194  n  500
 //        Z_TRIGAMMA_HALF_INT_DATA              max     0.834470   RMS   0.290779   mean    -0.00594699  n  101
 //        Z_TRIGAMMA_SMALL_DATA                 max      0.00000   RMS    0.00000   mean        0.00000  n   99
