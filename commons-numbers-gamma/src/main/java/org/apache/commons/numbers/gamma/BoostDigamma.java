@@ -23,6 +23,8 @@
 
 package org.apache.commons.numbers.gamma;
 
+import org.apache.commons.numbers.core.DD;
+
 /**
  * Implementation of the
  * <a href="https://en.wikipedia.org/wiki/Digamma_function">Digamma function</a>.
@@ -30,6 +32,11 @@ package org.apache.commons.numbers.gamma;
  * <p>This code has been adapted from the <a href="https://www.boost.org/">Boost</a>
  * {@code c++} implementation {@code <boost/math/special_functions/digamma.hpp>}.
  * All work is copyright to the original authors and subject to the Boost Software License.
+ *
+ * <p>Modifications: the reflection for negative arguments is computed from the exact argument;
+ * the region {@code (-1, 0)} combines the two shift terms; the shift of the argument to
+ * {@code [1, 2]} sums the terms with error-free addition; the final step of the rational
+ * approximation on {@code [1, 2]} uses extended precision.
  *
  * @see
  * <a href="https://www.boost.org/doc/libs/1_92_0/libs/math/doc/html/math_toolkit/sf_gamma/digamma.html">
@@ -39,6 +46,8 @@ package org.apache.commons.numbers.gamma;
 final class BoostDigamma {
     /** 1/2. */
     private static final double HALF = 0.5;
+    /** 1/4. */
+    private static final double QUARTER = 0.25;
     /** Limit for asymptotic expansion. */
     private static final double DIGAMMA_LARGE_LIMIT = 10;
     /** Constant for the digamma rational function. */
@@ -75,37 +84,26 @@ final class BoostDigamma {
      * Implementation for the digamma function.
      * Adapted from {@code boost::math::detail::digamma_imp}.
      *
+     * <p>Modifications:
+     * <ul>
+     * <li>{@code x <= -1} uses the reflection identity computed from the exact argument
+     * (see {@link #digammaNegative(double)}).
+     * <li>{@code -1 < x < 0} combines the two shift terms to avoid their cancellation close to
+     * {@code x = -1/2}, and corrects the round-off of the shifted argument {@code x + 2}.
+     * <li>{@code 2 < x < 10} sums the shift terms with error-free addition
+     * (see {@link #digammaShift(double, double)}).
+     * <li>The final step of the rational approximation on {@code [1, 2]} uses extended precision
+     * (see {@link #digammaImp1to2(double)}).
+     * </ul>
+     *
      * @param x Argument.
      * @return digamma(x)
      */
     private static double digammaImp(double x) {
-        double result = 0;
-        //
-        // Check for negative arguments and use reflection:
-        //
         if (x <= -1) {
-            // Reflect:
-            x = 1 - x;
-            // Argument reduction for tan:
-            double remainder = x - Math.floor(x);
-            // Update from the Boost method to handle half-integers.
-            // 1 / tan(pi z) = cos(pi z) / sin(pi z)
-            // As z -> 0.5, sin(pi z) -> 1
-            // 1 / tan(pi z) = cos(pi z)
-            // Neither is 0.0 at z=0.5 as pi is inexact.
-            // So only compute when not a half-integer.
-            if (remainder != HALF) {
-                // Shift to negative if > 0.5:
-                if (remainder > HALF) {
-                    remainder -= 1;
-                } else if (remainder == 0) {
-                    // Digamma is undefined at negative integers.
-                    // As x -> -n: digamma(x) -> +infty from one side and -infty from the other.
-                    return Double.NaN;
-                }
-                result = Math.PI / Math.tan(Math.PI * remainder);
-            }
-        } else if (x == 0) {
+            return digammaNegative(x);
+        }
+        if (x == 0) {
             // Undefined at the pole:
             // As -x -> 0: digamma(x) -> +infty
             // As x -> 0: digamma(x) -> -infty
@@ -116,25 +114,185 @@ final class BoostDigamma {
         // asymptotic expansion then use it:
         //
         if (x >= DIGAMMA_LARGE_LIMIT) {
-            result += digammaImpLarge(x);
-        } else {
-            //
-            // If x > 2 reduce to the interval [1,2]:
-            //
-            while (x > 2) {
-                x -= 1;
-                result += 1 / x;
-            }
-            //
-            // If x < 1 use recurrence to shift to > 1:
-            //
-            while (x < 1) {
-                result -= 1 / x;
-                x += 1;
-            }
-            result += digammaImp1to2(x);
+            // x - 1 is exact
+            return digammaImpLarge(x - 1);
         }
-        return result;
+        if (x < 0) {
+            // x in (-1, 0):
+            // digamma(x) = -1/x - 1/(1+x) + digamma(x+2) = -(1+2x) / (x (1+x)) + digamma(x+2).
+            // The combined form avoids cancellation of the two terms close to x = -1/2
+            // (1 + 2x is exact there).
+            // The round-off e = (x + 2) - z is applied as
+            // digamma(z + e) ~ digamma(z) + e trigamma(z).
+            final double z = x + 2;
+            final double e = (2 - z) + x;
+            return -(1 + 2 * x) / (x * (1 + x)) + (digammaImp1to2(z) + e * trigammaApprox(z));
+        }
+        //
+        // If x > 2 reduce to the interval [1,2]:
+        //
+        if (x > 2) {
+            // digamma(x) = digamma(1 + (x - 1)); x - 1 is exact
+            return digammaShift(0, x - 1);
+        }
+        double result = 0;
+        //
+        // If x < 1 use recurrence to shift to > 1:
+        //
+        if (x < 1) {
+            result = -1 / x;
+            x += 1;
+        }
+        return result + digammaImp1to2(x);
+    }
+
+    /**
+     * Implementation for the digamma function with {@code x <= -1} (not an integer).
+     *
+     * <p>Uses the reflection identity:
+     *
+     * <pre>
+     * digamma(x) = digamma(1 - x) - pi / tan(pi x)
+     * </pre>
+     *
+     * <p>Modification from Boost: the reflection term and {@code digamma(1 - x)} are computed
+     * from the exact argument. The value {@code 1 - x} is rounded when it is in a higher binade
+     * than {@code x}. This changes the argument of the tan function and creates a large error
+     * close to the poles. The reflection term uses the exact remainder {@code r = x - floor(x)}
+     * and {@code digamma(1 - x) = digamma(1 + y)} with {@code y = -x}.
+     *
+     * <p>The term {@code pi / tan(pi t)} with {@code t} in {@code (-1/2, 1/2]} is evaluated as
+     * {@code pi tan(pi (1/2 - |t|))} (with the sign of {@code t}) when {@code |t| > 1/4}:
+     * {@code 1/2 - |t|} is exact and the small argument avoids the amplification of the
+     * argument rounding by the tan function close to {@code pi / 2}. A half-integer has
+     * {@code t = 1/2} and the term is zero.
+     *
+     * @param x Argument (x <= -1)
+     * @return digamma(x)
+     */
+    private static double digammaNegative(double x) {
+        // Argument reduction for tan (exact)
+        final double r = x - Math.floor(x);
+        if (r == 0) {
+            // Digamma is undefined at negative integers.
+            // As x -> -n: digamma(x) -> +infty from one side and -infty from the other.
+            return Double.NaN;
+        }
+        // -pi / tan(pi x) = -pi / tan(pi t) with t in (-1/2, 1/2]
+        final double t = r > HALF ? r - 1 : r;
+        final double at = Math.abs(t);
+        final double result;
+        if (at > QUARTER) {
+            // 1 / tan(pi t) = sign(t) tan(pi (1/2 - |t|))
+            final double c = Math.tan(Math.PI * (HALF - at));
+            result = t > 0 ? -Math.PI * c : Math.PI * c;
+        } else {
+            result = -Math.PI / Math.tan(Math.PI * t);
+        }
+        // digamma(1 - x) = digamma(1 + y); y = -x >= 1 is exact
+        final double y = -x;
+        if (y >= DIGAMMA_LARGE_LIMIT - 1) {
+            return result + digammaImpLarge(y);
+        }
+        return digammaShift(result, y);
+    }
+
+    /**
+     * Computes {@code s + digamma(1 + z)} using the recurrence
+     * {@code digamma(1 + z) = 1/z + digamma(z)} to reduce the argument to {@code [1, 2]}.
+     *
+     * <p>Modification from Boost: the shift terms {@code 1/z} have similar magnitude
+     * and their sum can be larger than the result. The terms are summed using error-free
+     * addition with the round-off collected in a separate term. The terms increase in
+     * magnitude; after the first two terms the running sum has an exponent at least that of
+     * the next term, so Dekker's fast two-sum is exact. The largest term is the final
+     * reciprocal (argument in {@code [1, 2]}); its round-off is computed exactly and added to
+     * the round-off sum. The value on {@code [1, 2]} is smaller in magnitude than the final
+     * reciprocal and is added with fast two-sum. The initial sum {@code s} has any magnitude
+     * and is added last with Knuth's two-sum. The result has a single final rounding.
+     *
+     * @param s Initial sum.
+     * @param z Argument in {@code [1, 9)}.
+     * @return s + digamma(1 + z)
+     */
+    private static double digammaShift(double s, double z) {
+        double q = 1 / z;
+        double t = q;
+        double c = 0;
+        if (z > 2) {
+            z -= 1;
+            q = 1 / z;
+            double u = q + t;
+            // The second term is larger than the first
+            c = fastTwoSumLow(q, t, u);
+            t = u;
+            while (z > 2) {
+                z -= 1;
+                q = 1 / z;
+                u = t + q;
+                c += fastTwoSumLow(t, q, u);
+                t = u;
+            }
+        }
+        // Round-off of the largest term: 1/z = q + q (1 - z q).
+        // z q is within 1 ulp of 1 so 1 - hi is exact.
+        final DD zq = DD.ofProduct(z, q);
+        c += q * ((1 - zq.hi()) - zq.lo());
+        // |digamma(z)| < 1/z for z in (1, 2]
+        final double r = digammaImp1to2(z);
+        final double v = t + r;
+        c += fastTwoSumLow(t, r, v);
+        final double w = s + v;
+        return w + (twoSumLow(s, v, w) + c);
+    }
+
+    /**
+     * Compute the round-off of the sum of two numbers {@code a} and {@code b} using
+     * Dekker's fast two-sum algorithm. The result is exact if the exponent of {@code a}
+     * is at least the exponent of {@code b}, e.g. {@code |a| >= |b|}.
+     *
+     * @param a First part of sum.
+     * @param b Second part of sum.
+     * @param sum Sum of the parts (a + b).
+     * @return the round-off from the sum
+     */
+    private static double fastTwoSumLow(double a, double b, double sum) {
+        // bVirtual = sum - a
+        return b - (sum - a);
+    }
+
+    /**
+     * Compute the round-off of the sum of two numbers {@code a} and {@code b} using
+     * Knuth two-sum algorithm. The values are not required to be ordered by magnitude,
+     * i.e. the result is commutative {@code s = a + b == b + a}.
+     *
+     * @param a First part of sum.
+     * @param b Second part of sum.
+     * @param sum Sum of the parts (a + b).
+     * @return the round-off from the sum
+     */
+    private static double twoSumLow(double a, double b, double sum) {
+        final double bVirtual = sum - a;
+        // sum - bVirtual == aVirtual.
+        // a - aVirtual == a round-off
+        // b - bVirtual == b round-off
+        return (a - (sum - bVirtual)) + (b - bVirtual);
+    }
+
+    /**
+     * Approximate trigamma function for {@code z} in {@code [1, 2]}. This is used to correct
+     * for a small round-off in the argument and requires only a few digits of accuracy.
+     *
+     * <p>Uses {@code trigamma(z) = 1/z^2 + trigamma(z+1)} and the leading terms of the
+     * asymptotic expansion {@code trigamma(w) ~ 1/w + 1/(2w^2) + 1/(6w^3)} at {@code w = z+1}
+     * (relative error below 0.1%).
+     *
+     * @param z Argument in [1, 2].
+     * @return trigamma(z)
+     */
+    private static double trigammaApprox(double z) {
+        final double w = 1 / (z + 1);
+        return 1 / (z * z) + w * (1 + w * (HALF + w / 6));
     }
 
     /**
@@ -142,11 +300,13 @@ final class BoostDigamma {
      * Adapted from {@code boost::math::detail::digamma::digamma_imp_large} for
      * 53-bit precision.
      *
-     * @param x Argument {@code >= 10}
-     * @return digamma(x)
+     * <p>Modification: the function computes {@code digamma(x + 1)}. Boost subtracts 1 from
+     * the argument; this allows the reflection to pass an exact argument.
+     *
+     * @param x Argument {@code >= 9}
+     * @return digamma(x + 1)
      */
     private static double digammaImpLarge(double x) {
-        x -= 1;
         double result = Math.log(x);
         // Change from boost is to subtract the smaller terms first:
         // original: result += 1 / (2 * x)
@@ -161,7 +321,7 @@ final class BoostDigamma {
         p =  0.003968253968253968 + p * z;
         p = -0.008333333333333333 + p * z;
         p =   0.08333333333333333 + p * z;
-        // Combine smaller terms first, then add log(x - 1)
+        // Combine smaller terms first, then add log(x)
         // original: result -= z * p
         result += 1 / (2 * x) - z * p;
         return result;
@@ -172,14 +332,14 @@ final class BoostDigamma {
      * Adapted from {@code boost::math::detail::digamma_imp_1_2} for
      * 53-bit precision.
      *
+     * <p>Modification: the result {@code g Y + g R} with {@code g = x - root} and
+     * {@code R = p / q} is evaluated as {@code g (Y + R)} in double-double precision with a
+     * single final rounding. The original double precision evaluation is shown in a comment.
+     *
      * @param x Argument in [1, 2]
      * @return digamma(x)
      */
     private static double digammaImp1to2(double x) {
-        // Root 1 - 3 are successively smaller. Subtract sequentially.
-        double g = x - ROOT1;
-        g -= ROOT2;
-        g -= ROOT3;
         final double xm1 = x - 1;
         // boost::tools::evaluate_polynomial P and Q
         double p;
@@ -198,6 +358,19 @@ final class BoostDigamma {
         q =      2.0767117023730469 + q * xm1;
         q =                     1.0 + q * xm1;
         final double r = p / q;
-        return g * Y + g * r;
+        // Original:
+        // double g = x - ROOT1 - ROOT2 - ROOT3
+        // return g * Y + g * r
+        // Root 1 - 3 are successively smaller. x - ROOT1 is exact.
+        // gh + gl = g (gl is the round-off of a - ROOT2 and the smaller ROOT3)
+        final double a = x - ROOT1;
+        final double gh = a - ROOT2;
+        final double gl = ((a - gh) - ROOT2) - ROOT3;
+        // u + v = Y + r (fast two-sum: |r| < Y)
+        final double u = Y + r;
+        final double v = (Y - u) + r;
+        // (gh + gl) * (u + v)
+        final DD p0 = DD.ofProduct(gh, u);
+        return p0.hi() + (p0.lo() + (gh * v + gl * u));
     }
 }

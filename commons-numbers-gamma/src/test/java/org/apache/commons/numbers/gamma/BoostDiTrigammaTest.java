@@ -404,6 +404,32 @@ class BoostDiTrigammaTest {
             Arguments.of(-7.5, 2.08009081757942012140262451060208803, tolerance),
             Arguments.of(-8.5, 2.19773787640294953316733039295502921, tolerance),
             Arguments.of(-9.5, 2.30300103429768637527259355084976605, tolerance),
+            // Rational function on [1, 2]: final step g * (Y + p/q) in double precision
+            // (2.1-2.2 ULP without an extended precision final step)
+            Arguments.of(1.5882967569906148, 0.1159525342655217086365857280542475641406, tolerance),
+            Arguments.of(1.730226406143045, 0.2322525229078082088990748166454814128415, tolerance),
+            // Close to the positive root
+            Arguments.of(1.4616321449646648, -0.000000000003578047729395772699064553926192420923517, tolerance),
+            // x in (2, 10): shift to [1, 2] sums the terms 1/(x - k) of similar magnitude
+            // (1.8-2.7 ULP when summed in double precision)
+            Arguments.of(3.058731745030565, 0.9457176501751736002172735990203086959633, tolerance),
+            Arguments.of(5.034709125765712, 1.513770354159386807697844617107361652138, tolerance),
+            Arguments.of(6.204992761371327, 1.742615141227155177563515367792692438737, tolerance),
+            Arguments.of(7.337513056475127, 1.923312013395165843022646849089774655071, tolerance),
+            // x in (-1, 0): -1/x - 1/(1+x) cancel (2.5 ULP without the combined form)
+            Arguments.of(-0.3984589580613406, 0.9746412986691154828204537721355532535158, tolerance),
+            Arguments.of(-0.397932267506089, 0.9798687466638987244348124185688475542832, tolerance),
+            // Reflection: 1 - x is inexact when it crosses a power of 2 (|x| just below 2^k).
+            // The rounding changes the argument of the tan function close to a pole.
+            Arguments.of(-1.0153041140782648, 65.7241582468747876102162191641443333504, tolerance),
+            Arguments.of(-3.0000596363759082, 16769.54517077827915967121258555223641426, tolerance),
+            Arguments.of(-31.011299410226325, 91.91340570996082184475317478348229100911, tolerance),
+            Arguments.of(-127.02343928395966, 47.43458201865046289073703642259559061014, tolerance),
+            // Reflection: pi / tan(pi t) for |t| close to 0.5 amplifies the argument rounding
+            Arguments.of(-1.5349924719374979, 0.3734125839748951353815599164378496034296, tolerance),
+            Arguments.of(-2.6274411741814756, -0.1852053315501487771530254121359465858901, tolerance),
+            Arguments.of(-4.634293023580402, 0.2274206907207304348547554437060192042051, tolerance),
+            Arguments.of(-14.707670557513858, 0.3217273895051233830827504020789444906781, tolerance),
             // Test cases from Rocco Romeo: Values near 0
             Arguments.of(Math.scalb(1.0, -100), -1.26765060022822940149670320537657721566490153286060651209008e30, tolerance),
             Arguments.of(-Math.scalb(1.0, -100), 1.26765060022822940149670320537542278433509846713939348790992e30, tolerance),
