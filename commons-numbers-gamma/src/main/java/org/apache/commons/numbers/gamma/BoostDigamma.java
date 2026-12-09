@@ -34,9 +34,11 @@ import org.apache.commons.numbers.core.DD;
  * All work is copyright to the original authors and subject to the Boost Software License.
  *
  * <p>Modifications: the reflection for negative arguments is computed from the exact argument;
- * the region {@code (-1, 0)} combines the two shift terms; the shift of the argument to
- * {@code [1, 2]} sums the terms with error-free addition; the final step of the rational
- * approximation on {@code [1, 2]} uses extended precision.
+ * the region {@code (-1, 0)} combines the two shift terms; the shifts of the argument to
+ * {@code [1, 2]} sum the terms in extended precision with a single final rounding, using the
+ * exact residual of the reciprocal {@code 1/x} for {@code (0, 1)} and a correction for the
+ * round-off of the shifted argument; the final step of the rational approximation on
+ * {@code [1, 2]} uses extended precision.
  *
  * @see
  * <a href="https://www.boost.org/doc/libs/1_92_0/libs/math/doc/html/math_toolkit/sf_gamma/digamma.html">
@@ -50,6 +52,9 @@ final class BoostDigamma {
     private static final double QUARTER = 0.25;
     /** Limit for asymptotic expansion. */
     private static final double DIGAMMA_LARGE_LIMIT = 10;
+    /** Limit for {@code 0 < x < 1} below which 1/x is used without its residual. The residual
+     * is then negligible and the extended precision product {@code x * (1/x)} could overflow. */
+    private static final double SMALL_LIMIT = 0x1.0p-500;
     /** Constant for the digamma rational function. */
     private static final double Y = 0.99558162689208984;
     /** Constant for the digamma rational function. Value = 1.4616321446374059.
@@ -90,6 +95,8 @@ final class BoostDigamma {
      * (see {@link #digammaNegative(double)}).
      * <li>{@code -1 < x < 0} combines the two shift terms to avoid their cancellation close to
      * {@code x = -1/2}, and corrects the round-off of the shifted argument {@code x + 2}.
+     * <li>{@code 0 < x < 1} sums the shift term and the value at {@code 1 + x} in extended
+     * precision (see {@link #digammaSmall(double)}).
      * <li>{@code 2 < x < 10} sums the shift terms with error-free addition
      * (see {@link #digammaShift(double, double)}).
      * <li>The final step of the rational approximation on {@code [1, 2]} uses extended precision
@@ -135,15 +142,46 @@ final class BoostDigamma {
             // digamma(x) = digamma(1 + (x - 1)); x - 1 is exact
             return digammaShift(0, x - 1);
         }
-        double result = 0;
         //
         // If x < 1 use recurrence to shift to > 1:
         //
         if (x < 1) {
-            result = -1 / x;
-            x += 1;
+            return digammaSmall(x);
         }
-        return result + digammaImp1to2(x);
+        return digammaImp1to2(x);
+    }
+
+    /**
+     * Implementation for the digamma function with {@code 0 < x < 1} using
+     * {@code digamma(x) = -1/x + digamma(1 + x)}.
+     *
+     * <p>Modification from Boost: close to {@code x = 1} the result is smaller in magnitude
+     * than {@code 1/x} and the rounding of the two terms and of the argument {@code 1 + x}
+     * is significant. The reciprocal is computed with its exact residual, the round-off of
+     * {@code 1 + x} is corrected using the derivative, and the terms are summed with a single
+     * final rounding.
+     *
+     * @param x Argument in {@code (0, 1)}.
+     * @return digamma(x)
+     */
+    private static double digammaSmall(double x) {
+        if (x < SMALL_LIMIT) {
+            // The digamma(1 + x) term is negligible
+            return -1 / x + digammaImp1to2(1 + x);
+        }
+        final double z = 1 + x;
+        // Round-off of 1 + x (fast two-sum: 1 > x)
+        final double e = x - (z - 1);
+        // 1/x = q + dq.
+        // x q is within 1 ulp of 1 so 1 - hi is exact.
+        final double q = 1 / x;
+        final DD xq = DD.ofProduct(x, q);
+        final double dq = q * ((1 - xq.hi()) - xq.lo());
+        // digamma(z + e) ~ digamma(z) + e trigamma(z)
+        final double r = digammaImp1to2(z) + e * trigammaApprox(z);
+        // -q + r: |q| > 1 > |r| (fast two-sum)
+        final double s = r - q;
+        return s + ((r - (s + q)) - dq);
     }
 
     /**
@@ -283,16 +321,20 @@ final class BoostDigamma {
      * Approximate trigamma function for {@code z} in {@code [1, 2]}. This is used to correct
      * for a small round-off in the argument and requires only a few digits of accuracy.
      *
-     * <p>Uses {@code trigamma(z) = 1/z^2 + trigamma(z+1)} and the leading terms of the
-     * asymptotic expansion {@code trigamma(w) ~ 1/w + 1/(2w^2) + 1/(6w^3)} at {@code w = z+1}
-     * (relative error below 0.1%).
+     * <p>Uses a cubic polynomial in {@code z - 3/2} fitted to the relative error
+     * (relative error below 1%).
      *
      * @param z Argument in [1, 2].
      * @return trigamma(z)
      */
     private static double trigammaApprox(double z) {
-        final double w = 1 / (z + 1);
-        return 1 / (z * z) + w * (1 + w * (HALF + w / 6));
+        final double t = z - 1.5;
+        double p;
+        p = -0.6298686690530712;
+        p =  0.8123302825073946 + p * t;
+        p = -0.8316779409409252 + p * t;
+        p =  0.9322733931718743 + p * t;
+        return p;
     }
 
     /**

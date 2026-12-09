@@ -28,6 +28,9 @@ package org.apache.commons.numbers.gamma;
  *
  * <p>\[ \psi(1-x) = \psi(x) + \frac{\pi}{\tan(\pi x)} \]
  *
+ * <p>The reflection term is computed from the exact fractional part of \( x \), and
+ * \( \psi(1-x) \) from the exact argument \( -x \) using \( \psi(1-x) = \psi(-x) - \frac{1}{x} \).
+ *
  * <p>For large \( x \) the function uses the asymptotic expansion:
  *
  * <p>\[ \psi(x) = \ln(x) + \frac{1}{2x} - \sum_{n=1}^\infty \frac{B_{2n}}{2nx^{2n}} \]
@@ -42,6 +45,17 @@ package org.apache.commons.numbers.gamma;
  * Arguments are shifted using the recurrence relation:
  *
  * <p>\[ \psi(x + 1) = \psi(x) + \frac{1}{x} \]
+ *
+ * <p>For \( x \in (0, 1) \) and \( x \in (2, 10) \) the shift terms and the value on
+ * \( [1, 2] \) are summed in extended precision with a single final rounding. For
+ * \( x \in (0, 1) \) the reciprocal \( 1/x \) is computed in extended precision. For
+ * \( x \in (-1, 0) \) the two shift terms are combined to avoid their cancellation close to
+ * \( x = -1/2 \):
+ *
+ * <p>\[ \psi(x) = \psi(x + 2) - \frac{1 + 2x}{x (1 + x)} \]
+ *
+ * <p>When the shifted argument \( x + 1 \) or \( x + 2 \) is inexact its round-off is
+ * corrected using the derivative (the {@link Trigamma trigamma function}).
  *
  * <p>The non-positive integers \( x = 0, -1, -2, \ldots \) are poles. For negative
  * \( x \) the function increases from negative to positive infinity between each pair of
