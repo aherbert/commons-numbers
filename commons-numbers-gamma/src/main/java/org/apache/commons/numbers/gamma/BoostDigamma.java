@@ -350,7 +350,7 @@ final class BoostDigamma {
      */
     private static double digammaImpLarge(double x) {
         double result = Math.log(x);
-        // Change from boost is to subtract the smaller terms first:
+        // Change from boost is to combine the smaller terms first:
         // original: result += 1 / (2 * x)
         // boost::tools::evaluate_polynomial
         final double z = 1 / (x * x);
