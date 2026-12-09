@@ -77,8 +77,8 @@ class BoostDiTrigammaTest {
         DIGAMMA_DATA(BoostDigamma::digamma, "digamma_data.csv", 1.1, 0.4),
         DIGAMMA_INT_DATA(BoostDigamma::digamma, "digamma_int_data.csv", 1.0, 0.4),
         DIGAMMA_HALF_INT_DATA(BoostDigamma::digamma, "digamma_half_int_data.csv", 1.0, 0.35),
-        DIGAMMA_ROOT_DATA(BoostDigamma::digamma, "digamma_root_data.csv", 1.5, 0.6),
-        DIGAMMA_SMALL_DATA(BoostDigamma::digamma, "digamma_small_data.csv", 0.9, 0.4),
+        DIGAMMA_ROOT_DATA(BoostDigamma::digamma, "digamma_root_data.csv", 0.8, 0.2),
+        DIGAMMA_SMALL_DATA(BoostDigamma::digamma, "digamma_small_data.csv", 0, 0),
         DIGAMMA_NEG_DATA(BoostDigamma::digamma, "digamma_neg_data.csv", 340, 30),
         T_TRIGAMMA_INT_DATA(BoostDiTrigammaTest.Trigamma13::value, "trigamma_int_data.csv", -22000, 4700),
         T_TRIGAMMA_HALF_INT_DATA(BoostDiTrigammaTest.Trigamma13::value, "trigamma_half_int_data.csv", 20000, 11000),
@@ -112,8 +112,8 @@ class BoostDiTrigammaTest {
 //        DIGAMMA_DATA                          max     0.987831   RMS   0.316799   mean     0.00355768  n  500
 //        DIGAMMA_INT_DATA                      max     0.916689   RMS   0.358642   mean     -0.0749518  n  100
 //        DIGAMMA_HALF_INT_DATA                 max     0.927770   RMS   0.289511   mean     -0.0282425  n  101
-//        DIGAMMA_ROOT_DATA                     max      1.44295   RMS   0.539360   mean      -0.314893  n  200
-//        DIGAMMA_SMALL_DATA                    max     0.851235   RMS   0.303128   mean     -0.0242290  n   33
+//        DIGAMMA_ROOT_DATA                     max     0.731668   RMS   0.178806   mean    -0.00325152  n  200
+//        DIGAMMA_SMALL_DATA                    max      0.00000   RMS    0.00000   mean        0.00000  n   33
 //        DIGAMMA_NEG_DATA                      max      80.9962   RMS    8.17010   mean       -1.41228  n  200
 //        T_TRIGAMMA_INT_DATA                   max      20231.9   RMS    4540.32   mean       -1496.00  n  500
 //        T_TRIGAMMA_HALF_INT_DATA              max      18843.4   RMS    9616.21   mean       -7081.83  n  101
