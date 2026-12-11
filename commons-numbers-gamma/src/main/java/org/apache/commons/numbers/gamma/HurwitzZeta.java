@@ -241,7 +241,8 @@ public final class HurwitzZeta {
     /** The minimum deviation from {@code x=1} to use {@code Math.pow(x, y)} when
      * {@code |y| > SAFE_POW_Y}. Below this threshold a helper function is used to
      * compute {@code (1 + (x-1))^y}. The {@code Math.pow} error occurs for
-     * {@code ~1.65e-7 < |x-1| < 2^-20}. */
+     * {@code |x-1| < 2^-20} with a lower limit of {@code ~1.65e-7} for {@code x > 1}
+     * and {@code 2^-24} for {@code x < 1}. */
     private static final double SAFE_DEVIATION_FROM_1 = 0x1.0p-20;
     /** The maximum magnitude of {@code y} to use {@code Math.pow(x, y)} for any {@code x}.
      * Above this threshold a helper function is used to compute {@code x^y} when
@@ -1714,7 +1715,8 @@ public final class HurwitzZeta {
      * close to 1 or {@code |y| <= 2^31}. The method exists to address
      * <a href="https://bugs.openjdk.org/browse/JDK-8326547">JDK-8326547</a> where
      * {@link Math#pow(double, double)} can be outside the 1 ULP specification for
-     * {@code |y| > 2^31} and {@code ~1.65e-7 < |1-x| < 2^-20}. The deviation can be
+     * {@code |y| > 2^31} and {@code |1-x| < 2^-20}, with a lower limit of {@code ~1.65e-7}
+     * for {@code x > 1} and {@code 2^-24} for {@code x < 1}. The deviation can be
      * over 700 ULP. The error is in the fdlibm pow algorithm used by
      * {@link StrictMath#pow(double, double)} on all platforms, and by
      * {@code Math.pow} on platforms with no pow intrinsic (e.g. AArch64), or on
