@@ -958,17 +958,20 @@ public final class HurwitzZeta {
                 .add(ra.square().multiply(DD.fromQuotient(s, 12)))
                 .add(sum);
         }
+        // a > 2 so a^(1-s) is not close to 1 (except near the pole) and Math.pow is accurate.
+        // Computed before the pole test so the power can overlap the bracket computation.
+        final double p = Math.pow(a, 1 - s);
         // Near the pole a^(1-s) is close to 1 (see polePow).
         // The logarithm is only computed if |w| can be below POLE_W.
         // Here a > 2 so the bound on |log2(a)| is the exponent e.
         if ((s - 1) * e <= POLE_SKIP) {
-            final double z = em0Pole(s, a, f);
+            // Pass the parts of f: f passed to a method that is not inlined (a cold call site)
+            // escapes and C2 would allocate it on every call of this method.
+            final double z = em0Pole(s, a, f.hi(), f.lo());
             if (z == z) {
                 return z;
             }
         }
-        // a > 2 so a^(1-s) is not close to 1 and Math.pow is accurate.
-        final double p = Math.pow(a, 1 - s);
         if (p < SCALED_SUM_THRESHOLD) {
             // Sub-normal power: limited relative precision. The product would round twice
             // (p, then the result) and can be incorrectly rounded close to a tie.
@@ -1085,16 +1088,19 @@ public final class HurwitzZeta {
      * {@code a^(1-s) = 1 + expm1(w)} in double-double precision (see
      * {@link #polePow(double, double, double)}).
      *
-     * <p>This is a separate method to keep the common path of zetaEm0 small.
+     * <p>This is a separate method to keep the common path of zetaEm0 small. The bracket
+     * is passed as its parts so that the caller's double-double does not escape.
      *
      * @param s Argument {@code s}.
      * @param a Argument {@code a > 2}.
-     * @param f Euler-Maclaurin bracket.
+     * @param fh Euler-Maclaurin bracket (high part).
+     * @param fl Euler-Maclaurin bracket (low part).
      * @return the result, or NaN if {@code |w| >= POLE_W}
      */
-    private static double em0Pole(double s, double a, DD f) {
+    private static double em0Pole(double s, double a, double fh, double fl) {
         final DD p = polePow(s, a, 0);
-        return p == null ? Double.NaN : f.multiply(p).hi();
+        // fh + fl is normalised: the sum recreates the bracket exactly
+        return p == null ? Double.NaN : DD.ofSum(fh, fl).multiply(p).hi();
     }
 
     /**
