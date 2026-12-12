@@ -819,13 +819,14 @@ public final class HurwitzZeta {
         // x^(1-s) (scaled if the sum is scaled)
         final DD p;
         if (scaled) {
-            if (px < SCALED_SUM_THRESHOLD * UPSCALE_1022) {
+            // px < SCALED_SUM_THRESHOLD * UPSCALE_1022
+            if (px < 1) {
                 // Sub-normal x^(1-s). A power function would require a split
                 // power. Use x * x^-s with an exact square of the half power:
                 // x * (ht * 2^511)^2. This saves a power function and is
                 // more accurate than the rounded split power t.
                 final double h = ht * UPSCALE_511;
-                p = DD.ofSum(a, k).multiply(DD.ofProduct(h, h));
+                p = DD.ofSum(a, k).multiply(DD.ofSquare(h));
             } else {
                 // Normal x^(1-s): a power function is more accurate than
                 // any estimate using the split power t.
@@ -862,7 +863,7 @@ public final class HurwitzZeta {
         if (s0 + p.hi() * f.hi() < DD_PRODUCT_THRESHOLD) {
             // Avoid a sub-normal low part of the double-double product
             return DD.ofSum(s0 * UPSCALE_106, s1 * UPSCALE_106)
-                .add(p.multiply(UPSCALE_106).multiply(f)).hi() * DOWNSCALE_106;
+                .add(p.scalb(106).multiply(f)).hi() * DOWNSCALE_106;
         }
         return DD.ofSum(s0, s1).add(p.multiply(f)).hi();
     }
