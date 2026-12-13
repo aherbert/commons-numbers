@@ -7622,7 +7622,8 @@ class HurwitzZetaTest {
             Arguments.of(50, 2000, 3.6698119961414421907531687439376998787130928517259e-164, 600000),
             Arguments.of(50, 20000, 3.6296607820625266676514381487393861416851065066219e-213, 265),
             // --- matlab agrees with our implementation
-            Arguments.of(50, 200, 4.0877905546774699327612047878897e-115, 0),
+            // 1 ULP on x86_64 (Math.pow intrinsic)
+            Arguments.of(50, 200, 4.0877905546774699327612047878897e-115, 1),
             Arguments.of(50, 2000, 3.6698119957034991027055454908981e-164, 0),
             Arguments.of(50, 20000, 3.6296607820623517558146318095834e-213, 0),
             // --- end matlab
@@ -7783,7 +7784,8 @@ class HurwitzZetaTest {
             Arguments.of(182, -1.5000000000000002, 1.22599643269271108668667762575e+55, 0),
 
             // Large a and/or s have (a+n)^-s as sub-normal
-            Arguments.of(143, 124.5, 3.61590594362399955089661789179e-300, 0),
+            // 1 ULP on x86_64 (Math.pow intrinsic)
+            Arguments.of(143, 124.5, 3.61590594362399955089661789179e-300, 1),
 
             // Large a and/or s have a^-s as sub-normal
             Arguments.of(147, 124.5, 1.48298686245279271827660650487e-308, 2),
