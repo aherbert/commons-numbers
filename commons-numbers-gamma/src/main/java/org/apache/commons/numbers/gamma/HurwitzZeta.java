@@ -184,9 +184,6 @@ public final class HurwitzZeta {
      * to have precision in the lower bits approaching the limit of DD arithmetic.
      */
     private static final int MAX_EXP_DELTA = 107;
-    /** Downscale to use on the initial rising factorial tail term (always above 1).
-     * Equal to 2^-1022 * 2^106 = 2^-916. */
-    private static final double DOWNSCALE_916 = 0x1.0p-916;
     /** Downscale to use on the final sum.
      * Equal to 2^-106 */
     private static final double DOWNSCALE_106 = 0x1.0p-106;
