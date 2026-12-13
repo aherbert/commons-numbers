@@ -922,6 +922,8 @@ public final class HurwitzZeta {
         final double c1 = Math.abs(F[0] * g);
         // Correction terms k >= 2 in double precision
         double sum = 0;
+        // 2k as a double: avoids an int to double conversion in the loop
+        double tk = 2;
         int k = 1;
         for (;; k++) {
             final double c = Math.abs(F[k - 1] * g);
@@ -937,7 +939,8 @@ public final class HurwitzZeta {
                 sum += F[k - 1] * g;
             }
             previous = c;
-            g *= (s + 2 * k - 1) * (s + 2 * k) / a2;
+            g *= (s + tk - 1) * (s + tk) / a2;
+            tk += 2;
         }
 
         // s - 1 is exact (s < 2^53).
@@ -1025,6 +1028,8 @@ public final class HurwitzZeta {
         double previous = Double.POSITIVE_INFINITY;
         // Correction terms j >= 2 in double precision
         double sum = 0;
+        // 2j as a double: avoids an int to double conversion in the loop
+        double tj = 2;
         int j = 1;
         for (;; j++) {
             final double c = Math.abs(F[j - 1] * g);
@@ -1043,7 +1048,8 @@ public final class HurwitzZeta {
                 sum += F[j - 1] * g;
             }
             previous = c;
-            g *= (s + 2 * j - 1) * (s + 2 * j) / x2;
+            g *= (s + tj - 1) * (s + tj) / x2;
+            tj += 2;
         }
         // Avoid double-double division: s - 1 is exact
         // a + k = (x, xl) is exact
