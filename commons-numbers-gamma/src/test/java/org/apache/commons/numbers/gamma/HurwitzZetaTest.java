@@ -5293,11 +5293,17 @@ class HurwitzZetaTest {
         negativeScaled = NEG_SCALED_NONE;
         negativeJointZ = null;
         final double ca = Math.ceil(a);
-        if (ca == a) {
-            // The term 0^-s is infinity
-            return Double.POSITIVE_INFINITY;
-        }
         final boolean odd = (s & 1) == 1;
+        if (ca == a) {
+            // Pole of order s, as HurwitzZeta.value.
+            if (a == 0) {
+                // a = -0.0: the sign of zero selects the side of the pole (odd s: -infinity)
+                return Math.pow(a, -s);
+            }
+            // Negative integer. Even s tends to +infinity from either side.
+            // Odd s tends to +/-infinity from above/below: undefined at the pole.
+            return odd ? Double.NaN : Double.POSITIVE_INFINITY;
+        }
         // x = a - ceil(a) in (-1, 0); u = 1 + x
         final double x = a - ca;
         // Intentional float comparison
@@ -7437,6 +7443,24 @@ class HurwitzZetaTest {
         } else {
             Assertions.assertTrue(z0 >= z1, () -> "zeta(below2, a) < zeta(2, a): " + z0 + " < " + z1);
             Assertions.assertTrue(z1 >= z2, () -> "zeta(2, a) < zeta(above2, a): " + z1 + " < " + z2);
+        }
+    }
+
+    /**
+     * Test the hybrid negative a evaluation at the poles a = -0.0, -1, -2, ... matches
+     * {@link HurwitzZeta#value(double, double)}: -0.0 selects the side of the pole (odd s:
+     * -infinity); at a negative integer even s is +infinity and odd s is NaN (the limits from
+     * each side differ).
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3, 4, 5, 33, 34, 1066, 1067, 1851})
+    void testZetaNegativeHybridPoles(int s) {
+        for (final double a : new double[] {-0.0, -1, -2, -3, -1024, -0x1.0p52, -0x1.0p53, -1e300}) {
+            final double expected = HurwitzZeta.value(s, a);
+            Assertions.assertEquals(expected, zetaNegativeHybrid(s, a, NegativeContext.HYBRID),
+                () -> "s=" + s + ", a=" + a);
+            Assertions.assertEquals((s & 1) == 1 ? (a == 0 ? Double.NEGATIVE_INFINITY : Double.NaN) :
+                Double.POSITIVE_INFINITY, expected, () -> "production s=" + s + ", a=" + a);
         }
     }
 
