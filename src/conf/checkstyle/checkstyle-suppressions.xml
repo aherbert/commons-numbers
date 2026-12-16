@@ -46,7 +46,8 @@
   <suppress checks="UnnecessaryParentheses" files=".*[/\\]gamma[/\\]BoostBeta.java" />
   <suppress checks="UnnecessaryParentheses" files=".*[/\\]gamma[/\\]BoostGamma.java" />
   <!-- Table of double-double coefficients with exact rational values in the comments -->
-  <suppress checks="LineLength" files=".*[/\\]gamma[/\\]HurwitzZeta.java" lines="265-317"/>
+  <suppress checks="LineLength" files=".*[/\\]gamma[/\\]HurwitzZeta.java" lines="282-334"/>
+  <suppress checks="FileLength" files=".*[/\\]gamma[/\\]HurwitzZeta.java" />
   <suppress checks="MethodLength" files=".*[/\\]HurwitzZeta\.java" />
   <!-- Copy of the HurwitzZeta negative a evaluation (Bernoulli table comments; long methods) -->
   <suppress checks="LineLength|MethodLength" files=".*[/\\]NegativeHurwitzZetaDD\.java" />

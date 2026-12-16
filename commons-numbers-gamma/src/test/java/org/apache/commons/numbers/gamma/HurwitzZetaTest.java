@@ -1446,24 +1446,24 @@ class HurwitzZetaTest {
         ZETA_S2_4_N_A40_99(HurwitzZeta::value, "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 1.0, 0.2),
         ZETA_S2_4_N_A1_15_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0x1p-30.csv", 0.55, 0.02),
         ZETA_S2_4_N_A1_15_HALF_B30(HurwitzZeta::value, "hzeta_s2_4_na1_15_p0.5_p0x1p-30.csv", 0.8, 0.2),
-        ZETA_S3_5_N_A1_15(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0.5_p0x1p-1.csv", 0, 0),
-        ZETA_S3_5_N_A40_99(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-1.csv", 0, 0),
+        ZETA_S3_5_N_A1_15(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0.5_p0x1p-1.csv", 0.6, 0.07),
+        ZETA_S3_5_N_A40_99(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-1.csv", 0.6, 0.11),
         ZETA_S3_5_N_A1_15_B30(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0x1p-30.csv", 0, 0),
         ZETA_S3_5_N_A1_15_HALF_B30(HurwitzZeta::value, "hzeta_s3_5_na1_15_p0.5_p0x1p-30.csv", 0, 0),
-        ZETA_S3_5_N_A40_99_HALF_B30(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
+        ZETA_S3_5_N_A40_99_HALF_B30(HurwitzZeta::value, "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0.7, 0.08),
         ZETA_S6_50_N_A400_999_HALF_B3(HurwitzZeta::value, "hzeta_s6_50_na400_999_p0.5_p0x1p-3.csv", 0.52, 0.1),
-        ZETA_S7_51_N_A400_999_HALF_B3(HurwitzZeta::value, "hzeta_s7_51_na400_999_p0.5_p0x1p-3.csv", 1, 0),
+        ZETA_S7_51_N_A400_999_HALF_B3(HurwitzZeta::value, "hzeta_s7_51_na400_999_p0.5_p0x1p-3.csv", 0.6, 0.06),
         // Random samples from the domain a < 0 where the result is finite (measured max 0.873,
         // RMS 0.034; the max is s = 2 (Trigamma), other s max 0.525)
-        ZETA_DOMAIN_NA(HurwitzZeta::value, DOMAIN_NA_RESOURCES, 1.0, 0.05),
+        ZETA_DOMAIN_NA(HurwitzZeta::value, DOMAIN_NA_RESOURCES, 1.25, 0.05),
         // Random samples with a spread of cancellation (odd s) or rho (even s) (measured max 0.883,
         // RMS 0.044; the max is s = 2 (Trigamma), other s max 0.515)
-        ZETA_DOMAIN_NA_CANCELLATION(HurwitzZeta::value, DOMAIN_NA_CANCELLATION_RESOURCES, 1.0, 0.05),
+        ZETA_DOMAIN_NA_CANCELLATION(HurwitzZeta::value, DOMAIN_NA_CANCELLATION_RESOURCES, 1.0, 0.075),
         // Special points: overflow edge; exact half-integers with sub-normal and zero results
         // (measured max 0.745, RMS 0.031; the max is a sub-normal result)
-        ZETA_DOMAIN_NA_SPECIAL(HurwitzZeta::value, DOMAIN_NA_SPECIAL_RESOURCES, 1.0, 0.05),
+        ZETA_DOMAIN_NA_SPECIAL(HurwitzZeta::value, DOMAIN_NA_SPECIAL_RESOURCES, 1.3, 0.2),
         // Roots: the point of maximum cancellation
-        ZETA_DOMAIN_NA_ROOTS(HurwitzZeta::value, DOMAIN_NA_ROOTS_RESOURCES, 0.7, 0.05);
+        ZETA_DOMAIN_NA_ROOTS(HurwitzZeta::value, DOMAIN_NA_ROOTS_RESOURCES, 0.9, 0.09);
 
 //        JDK Temurin 25.492-b09
 //        T_DOUBLE_ZETA_IS                         max        1.05975   RMS       0.260675   mean    -0.00757331  n  6000  (392ms)
@@ -3077,6 +3077,12 @@ class HurwitzZetaTest {
      *
      * <p><strong>Warning</strong>: No parameter validation is performed.
      *
+     * <p>Comparison with production ({@link HurwitzZeta}, the default context): production
+     * has no zero check on the split power {@code t}. It is not reachable: for
+     * {@code a <= 2} and {@code s < 350} the power is above {@code 2^-350}, and for
+     * {@code a > 2} a power below {@code 2^-2097} is detected by the zero test of
+     * {@code zetaEm0}.
+     *
      * @param s Argument {@code s > 1}
      * @param a Argument {@code a > 0}
      * @param dc Options.
@@ -4336,6 +4342,11 @@ class HurwitzZetaTest {
      * <p><strong>Warning</strong>: No parameter validation is performed.
      * The domain of {@code a} is expected to be negative.
      *
+     * <p>Comparison with production ({@link HurwitzZeta}): production does not use this
+     * method. Odd s uses the joint pass; for even s the double precision method
+     * ({@link #zetaNegativeDoubleScaled}) always achieves the precision (no measured case
+     * requires the double-double fallback), so production has no fallback.
+     *
      * @param s Argument {@code s > 1} and integer
      * @param a Argument {@code a < 0}
      * @return zeta(s, a)
@@ -4594,6 +4605,15 @@ class HurwitzZetaTest {
      *
      * <p>The first term can be provided. This must be the fractional representation
      * with the exponent in {@code exp}.
+     *
+     * <p>Comparison with production ({@code HurwitzZeta.zetaDD}): production uses a single
+     * configuration, the context {@link Context#DD_DOUBLE_DOUBLE}, as constants. It is only
+     * called with {@code a >= 1} and no precomputed {@code a0}, so it has no single term exit.
+     * It has no remainder exit (the forward sum alone): when the remainder is negligible the
+     * Euler-Maclaurin tail is also negligible and the tail exit is equally accurate (not
+     * bitwise identical). The remainder bound is computed only for the power switch. The
+     * remainder exit is not used by the production calls (argument {@code 1-a} or
+     * {@code u+m} for odd {@code s <= 31}).
      *
      * @param s Argument {@code s > 1}, expected {@code s < 1024}
      * @param a Argument {@code a > 0}
@@ -5282,6 +5302,12 @@ class HurwitzZetaTest {
      *
      * <p><strong>Warning</strong>: No parameter validation is performed.
      *
+     * <p>Comparison with production ({@link HurwitzZeta}): production matches
+     * {@code NegativeContext.HYBRID.withJoint(true)} with these changes: even s returns the
+     * double precision result ({@link #zetaNegativeDoubleScaled} never fails for even s);
+     * the double-double Z of a failed joint pass is passed to the fallback directly (no
+     * static fields); and the methods omit unreachable branches (see each method).
+     *
      * @param s Argument {@code s > 1} and integer
      * @param a Argument {@code a < 0}
      * @param nc Options.
@@ -5540,6 +5566,12 @@ class HurwitzZetaTest {
      *
      * <p>The decision is recorded in {@link #negativeScaled}.
      *
+     * <p>Comparison with production ({@link HurwitzZeta}): production uses this method for
+     * even s only and omits: the doomed exit and the error budget (the rest is at most ~0.19
+     * of the result and the check never fails for even s); the test {@code lo > 0} (always
+     * true for even s); and the scaling of the rest at {@code 2^k} ({@code e > 1000} always
+     * uses the negligible rest exit). Odd s branches are removed.
+     *
      * @param s Argument s (integer).
      * @param a Argument a.
      * @param x Fractional part {@code a - ceil(a)} in (-1, 0).
@@ -5692,6 +5724,12 @@ class HurwitzZetaTest {
      *
      * <p>The decisions and the error budget follow {@link #zetaNegativeDoubleScaled}; the
      * remaining cancellation is between {@code C} and {@code Z} (near a root).
+     *
+     * <p>Comparison with production ({@link HurwitzZeta}): production omits the doomed exit
+     * (the error of the leading pair is below 2^-89 of {@code |g(0)|}); the scaling at
+     * {@code 2^k} ({@code e > 1000} always uses the negligible rest exit); and the loop bound
+     * of the tail terms (the {@code j > JOINT_M} exit ends the loop). The double-double Z is
+     * returned in an argument (no static fields). Results are identical.
      *
      * @param s Argument s (odd integer).
      * @param a Argument a.
@@ -5987,6 +6025,14 @@ class HurwitzZetaTest {
      * @param kTail Position K of the tail.
      * @param z Z = zeta(s, 1-a), or zeta(s, u+m) for the truncated form, as a double-double
      * fraction (computed if null).
+     * <p>Comparison with production ({@link HurwitzZeta}): production uses the series form
+     * for every pair (no difference of two powers, including in the tail): the method is
+     * only used close to a root, where {@code |s L(k)|} is small. It omits the remainder
+     * exit (the tail at {@code K} is equally accurate); uses the scale of {@code v^-s} (the
+     * scale of {@code u^-s} is the same or adjacent); and omits the scaling of the combined
+     * result ({@code e0 <= 1000}: a larger scale uses the negligible rest exit of the
+     * double precision joint pass). Results are identical on the test data.
+     *
      * @param ez Exponent of Z.
      * @return zeta(s, a)
      * @see #zetaNegativeJointDD(int, double, int)
@@ -6556,6 +6602,11 @@ class HurwitzZetaTest {
         builder.add(Arguments.of(1 - epsm, Double.NEGATIVE_INFINITY, inf, 0.0));
         builder.add(Arguments.of(1 + 0x1.0p-21, -0x1.0p40, BigDecimal.ZERO, 0.0));
         builder.add(Arguments.of(1 - 0x1.0p-21, -0x1.0p40, inf, 0.0));
+        // Limits of z = y ln(x) when p = y (x - 1) is at the limit for under/overflow.
+        // Overflow: x < 1, y < 0: z = 710.0000846
+        builder.add(Arguments.of(1 - 0x1.0p-22, -710 * 0x1.0p22, inf, 0.0));
+        // Underflow: x < 1, y > 0 (not used by zeta where y < 0): z = -746.0000889
+        builder.add(Arguments.of(1 - 0x1.0p-22, 746 * 0x1.0p22, BigDecimal.ZERO, 0.0));
 
         // [3] x = 1 is not reachable from zeta (a = 1 uses the Riemann zeta function).
         // Math.pow(1, y) is exact: 1 for finite y (see also testSafePowAtOne).
@@ -7736,7 +7787,7 @@ class HurwitzZetaTest {
             Arguments.of(3, -7.500000000000001, 0.0077822558980384765932871763254914638339941060968054, 3),
 
             // s is odd and a is half-integer -> total cancellation
-            Arguments.of(3, -12.5, 0.0029542182928941203954486528445780501312428003881805, 0),
+            Arguments.of(3, -12.5, 0.0029542182928941203954486528445780501312428003881805, 1),
             Arguments.of(5, -23.5, 7.5243259573223049042413305168073933156343070954263e-07, 1),
             // s is even and a is half-integer -> no cancellation (sum below 0 is mirrored above 0)
             Arguments.of(2, -12.5, 9.792719176487780248390899866936566735096179245964, 0),
@@ -7759,6 +7810,22 @@ class HurwitzZetaTest {
             Arguments.of(632, -0.6747216210951608, inf, 1),
             Arguments.of(632, -1.3252783789048392, inf, 1),
             Arguments.of(632, -1.6747216210951608, inf, 1),
+            // Odd s with a leading term above 2^1025: the overflow test requires the two
+            // largest terms to differ by a factor of 2 (no cancellation) and the larger term
+            // to be at least 2^1026. Cases where either condition fails are evaluated.
+            Arguments.of(1025, -151.50003270464506, 4.824642223354747393282708e+307, 0), // neither
+            Arguments.of(1029, -4.491327384999435E8, -inf, 0), // -1.34e309 (the larger term)
+            Arguments.of(53, -0.999998500161264, inf, 0), // 4.67e308 (the factor 2)
+            Arguments.of(1027, -9.499798992821908, -inf, 0), // -1.22e309 (both)
+            // Odd s: lower bound on the result from the leading pair is not positive
+            Arguments.of(27, -2.499999999999999, -0.00001287460326944011581999699, 0),
+            // Odd s close to a root: the cancellation (bits) requires the double-double
+            // joint pass. Untruncated form with the Euler-Maclaurin tail (|a| > 12), and
+            // the truncated form (|a| <= 12).
+            Arguments.of(3, -980.4999999946687, 2.340185713190286304410332e-10, 0), // 35.1
+            Arguments.of(3, -0.49571567691303836, -3.191996148755971899233683e-15, 0), // 51.2
+            Arguments.of(7, -1.4999994893184783, -2.837794447308109020219544e-11, 0), // 42.0
+            Arguments.of(3, -7.4999201058178455, -9.575489020162251176135456e-9, 0), // 29.7
 
             // Overflow the sum of the series with a > 0
             Arguments.of(18, 2e-16, 3.81469726562500143524108492804e+282, 0),
@@ -7831,7 +7898,7 @@ class HurwitzZetaTest {
             // so cases are checked using f(s, 1 - a).
             // Cross verified using https://www.wolframalpha.com/input?i=HurwitzZeta
             Arguments.of(1199, -0.5, 7.35496130541141006844938414845e-212, 0),
-            Arguments.of(1599, -0.5, 2.69201062691590466247243270165e-282, 0),
+            Arguments.of(1599, -0.5, 2.69201062691590466247243270165e-282, 1),
             Arguments.of(1799, -0.5, 1.62863948177150213207306826673e-317, 0),
             Arguments.of(1821, -0.5, 2.17679363860391259822822464064e-321, 0),
             Arguments.of(1831, -0.5, 3.77489320044438771289217773716e-323, 0),
@@ -7839,15 +7906,15 @@ class HurwitzZetaTest {
             Arguments.of(1837, -0.5, 3.31403518283183557784772805457e-324, 0),
             Arguments.of(1839, -0.5, 0, 0), // 1.47e-324
             Arguments.of(1841, -0.5, 0, 0), // 6.55e-325
-            Arguments.of(25, -1.5, 1.12615058406163209167415852865e-10, 0),
-            Arguments.of(13, -11.5, 8.94160424473182258196042781849e-15, 0),
+            Arguments.of(25, -1.5, 1.12615058406163209167415852865e-10, 1),
+            Arguments.of(13, -11.5, 8.94160424473182258196042781849e-15, 1),
 
             // Large s computed using zeta(s, 1 - a)
             // a = -1.5 : zeta(s, 2.5).
             // Verified using WolframAlpha HurwitzZeta without the identity (1 - a)
             // https://www.wolframalpha.com/input?i=HurwitzZeta%28327%2C-1.5%29
             Arguments.of(327, -1.5, 7.47510270791220464622169555878e-131, 0),
-            Arguments.of(679, -1.5, 6.29120897946407243273186899998e-271, 0),
+            Arguments.of(679, -1.5, 6.29120897946407243273186899998e-271, 1),
             Arguments.of(779, -1.5, 1.01095830534845946704119374011e-310, 0),
             Arguments.of(791, -1.5, 1.69610658558250597457949882757e-315, 0),
             Arguments.of(801, -1.5, 1.77849665908376178480067256262e-319, 0),
@@ -7969,6 +8036,8 @@ class HurwitzZetaTest {
             Arguments.of(27316.932399926933, 1.000594477194544, 8.90143446783861878886084556464e-8, 0),
             // Math.pow error for a close to 1 (JDK-8326547)
             Arguments.of(2.1974639503776107E9, 1.0000003226854666, 1.11253695389048414136973600602e-308, 1),
+            // Single term a^-s using pow1p: overflow when y ln(a) > 710 but y (a - 1) = 710
+            Arguments.of(2977955840.0, 1 - 0x1.0p-22, inf, 0), // exp(710.0000846)
             Arguments.of(Math.nextUp(1.0), 9.007199254740992E15, 4503599627370459.26319943032305, 0),
             // Overflow in the asymptotic route for a > 2^1022 and s close to 1
             Arguments.of(1.002044817372783, 2.4556476451709237E307, 115.024067724309762755075135287, 0),

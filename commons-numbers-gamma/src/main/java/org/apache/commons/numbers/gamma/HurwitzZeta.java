@@ -16,7 +16,9 @@
  */
 package org.apache.commons.numbers.gamma;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.apache.commons.numbers.core.DD;
 import org.apache.commons.numbers.core.DDMath;
 
@@ -60,14 +62,24 @@ import org.apache.commons.numbers.core.DDMath;
  * number of power function evaluations. The sum \( \mathrm{S} \) also stops if the
  * remaining terms are negligible.
  *
- * <p>The integrals are well defined when \( a + N \gt 0 \). Negative \( a \) may require the
- * sum \( S \) of a large number of terms \( N \). The implementation uses a difference
- * of zeta evaluations to compute the sum \( S \) over negative
- * \( a, a+1, a+2, \cdots, a - \lceil a \rceil  \) to avoid long runtime times.
+ * <p>Negative \( a \) is supported for integer \( s \). With \( u = a - \lfloor a \rfloor \)
+ * the function is evaluated using the terms either side of zero:
  *
- * <p>Negative \( a \) with an odd integer power \( s \) requires summation of negative and positive
- * terms and cancellation reduces accuracy as \( a - \lceil a \rceil \to -\frac{1}{2} \).
- * Total cancellation is handled using the identity:
+ * <p>\[ \begin{aligned}
+ * \zeta(s, a) &amp;= C_s(u) - (-1)^s \zeta(s, 1-a) \\
+ * C_s(u) &amp;= \sum_{n=-\infty}^\infty \frac{1}{(u+n)^s} = \zeta(s, u) + (-1)^s \zeta(s, 1-u) \end{aligned} \]
+ *
+ * <p>For even \( s \) all terms are positive. For odd \( s \) the terms either side of zero
+ * have opposite signs and the result cancels when \( a - \lceil a \rceil \to -\frac{1}{2} \)
+ * and close to a root of the function. The largest terms are computed in double-double
+ * precision and the remaining terms in double precision; the result is accepted if a bound
+ * on its error is within the precision of a double. For odd \( s \) the differences of the
+ * terms either side of zero are computed without cancellation, so only the cancellation
+ * between their sum and \( \zeta(s, 1-a) \) remains. If the error bound is too large the
+ * result is computed in double-double precision. The cost of the function therefore
+ * depends on the cancellation: most arguments are evaluated in double precision.
+ *
+ * <p>Total cancellation is handled using the identity:
  *
  * <p>\[ \zeta(s, -\frac{1}{2} - n) = \zeta(s, n + \frac{3}{2}) \]
  *
@@ -150,40 +162,49 @@ public final class HurwitzZeta {
      * Note that {@code 0.5^-1024} overflows and at least one term uses {@code x < 0.5}.
      * So 0.5 values separated by more than +/- 2^-54 will also overflow. */
     private static final int LARGE_S = 1067;
-    /** Maximum {@code s} value where {@code zeta(s, 1.5) > 0}. Used in the reflection
-     * identity when {@code s} is odd and {@code a} is negative and half-integer. */
-    private static final int MAX_REFLECTION_S = 1837;
+    /** ln(2). */
+    private static final double LN2 = Math.log(2);
+    /** Natural log of 2^1025: threshold for the overflow of the negative zeta result. */
+    private static final double OVERFLOW_LOG = 1025 * LN2;
+    /** Negative a: required precision of the result in bits (before the final rounding) for
+     * the double precision evaluation. */
+    private static final double NEGATIVE_BITS = 53;
+    /** Negative a: maximum number of negative terms (a+k)^-s to sum directly. Above this the
+     * negative terms are computed using a difference of zeta functions. */
+    private static final int MAX_DIRECT = 16;
+    /** Maximum exponent of the scale for the leading pair when combined with the rest in
+     * {@link #zetaNegativeDoubleScaled}: the pair (magnitude < 2) times 2^1000 cannot overflow. */
+    private static final int SCALED_D_MAX = 1000;
+    /** Relative threshold for a negligible rest in {@link #zetaNegativeDoubleScaled}. Below
+     * the error budget: a dropped rest of 2^-53 of the result can change the rounding. */
+    private static final double NEG_REST_NEGLIGIBLE = 0x1.0p-60;
+    /** Double-double zeta: maximum number of terms N of the series summation S.
+     * At this limit the Euler-Maclaurin tail is used without a convergence requirement;
+     * with {@link #DD_M} terms this does not occur (a tail convergence model on the integer
+     * s domain at {@link #DD_CONVERGED} requires N = 12). */
+    private static final int DD_MAX_N = 12;
+    /** Double-double zeta: maximum number of correction terms M of the Euler-Maclaurin tail. */
+    private static final int DD_M = 40;
+    /** Double-double zeta: relative convergence threshold for the Euler-Maclaurin correction
+     * terms. */
+    private static final double DD_CONVERGED = 0x1.0p-109;
+    /** Joint pass: maximum |z| = s |log1p(delta)| for the expm1 form of a pair difference. */
+    private static final double JOINT_Z = 1;
+    /** Joint pass: maximum |z| for the double-double series form of the leading pair. */
+    private static final double JOINT_Z0 = 0.5;
+    /** Joint pass: maximum number of Euler-Maclaurin correction terms. */
+    private static final int JOINT_M = 16;
+    /** Joint pass: maximum number of negative terms {@code m = ceil(|a|)} for the truncated form
+     * {@code zeta(s, a) = sum_{k<m} g(k) + zeta(s, u+m)}. */
+    private static final int JOINT_TRUNCATE_M = 12;
+    /** Joint pass: log of the relative threshold for a negligible remainder (2^-60). */
+    private static final double JOINT_LOG_NEGLIGIBLE = -60 * LN2;
+    /** Tail position K of the double-double joint pass fallback. */
+    private static final int JOINT_DD_K = 12;
+    /** Relative stop for the double-double joint pass (series, tail and remainder). */
+    private static final double JOINT_DD_EPS = 0x1.0p-110;
     /** 1/2. */
     private static final double HALF = 0.5;
-    /** 2. */
-    private static final int TWO = 2;
-    /**
-     * Maximum difference in exponents to support double-double addition.
-     * Supports addition of smaller terms to an effectively 107-bit DD number.
-     *
-     * <p>Note a double-double number (x0,x1) has a floating low part (x1) and the effective
-     * mantissa is {@code >= 106} bits. It is only 106 bits if the low part is exactly
-     * +/-0.5 ulp(x0). If the low-part is smaller then the exponent of the low
-     * part changes to expand the mantissa and a smaller DD number can be added
-     * even if their exponents differ by more than 106.
-     * <pre>
-     * (x0,x1)
-     *  x0 1-------
-     *  x1         10000000
-     *  x1         01-------
-     *  x1         001-------
-     * + (y0,y1)           1------- --------
-     * </pre>
-     * <p>The probability of adding a smaller number using an exponent difference of
-     * {@code -107 - b} is approximatey {@code 2^-b}. Using b = 0 allows ignoring
-     * addition of double-double numbers where the probability of changing the least
-     * significant bit of the larger term is less than 0.5, and this is only if the
-     * least significant bit is from an effective mantissa of over 107-bits. The
-     * chance of changing any bits in the high part is zero. Allows computation
-     * of two zeta terms that may have total cancellation in the high 53-bits
-     * to have precision in the lower bits approaching the limit of DD arithmetic.
-     */
-    private static final int MAX_EXP_DELTA = 107;
     /** Downscale to use on the final sum.
      * Equal to 2^-106 */
     private static final double DOWNSCALE_106 = 0x1.0p-106;
@@ -231,10 +252,6 @@ public final class HurwitzZeta {
      * equal or better in all cases; lower thresholds increased the max error
      * (e.g. 1.26 to 1.68 ulp on results ~2^-1022). */
     private static final double SCALED_SUM_THRESHOLD = Double.MIN_NORMAL;
-    /** Minimum normalised exponent for a double.
-     * Note 2^-1075 is the minimum non-zero double.
-     * Equivalent to Double.MIN_EXPONENT - 53. */
-    private static final int MIN_DOUBLE_EXPONENT = -1075;
     /** The minimum deviation from {@code x=1} to use {@code Math.pow(x, y)} when
      * {@code |y| > SAFE_POW_Y}. Below this threshold a helper function is used to
      * compute {@code (1 + (x-1))^y}. The {@code Math.pow} error occurs for
@@ -257,8 +274,8 @@ public final class HurwitzZeta {
      * in double-double (DD) precision.
      * Uses Bernoulli number {@code B_2k} divided by {@code 2k!}.
      * Provides M=51 terms. The rising factorial overflows after k=51 for s=1065.
-     * On the negative a test data the tail uses at most 9 terms with the double
-     * context (N=9) and 20 terms with the double-double context (N=15).
+     * The double-double zeta implementation uses at most M=40 terms; the double-double
+     * joint pass for negative a uses up to all terms.
      */
     private static final DD[] FDD = {
         DD.ofSum(0.08333333333333333, 4.625929269271485E-18), // (1 / 6) / 2!
@@ -326,6 +343,24 @@ public final class HurwitzZeta {
         // The term M+1 is used to check convergence.
         F = Arrays.stream(FDD).limit(M + 1).mapToDouble(DD::hi).toArray();
     }
+
+    /** Reciprocal factorials 1/n! in double-double precision, n in [0, 20]. */
+    private static final DD[] INV_FACTORIAL;
+
+    static {
+        INV_FACTORIAL = new DD[21];
+        double f = 1;
+        for (int n = 0; n < INV_FACTORIAL.length; n++) {
+            if (n > 0) {
+                f *= n;
+            }
+            // n! is exact for n <= 18; for larger n the 1/n! terms are below 2^-60
+            INV_FACTORIAL[n] = DD.ONE.divide(f);
+        }
+    }
+
+    /** Argument limit for the expm1 series in {@link #expm1Neg(DD)}. */
+    private static final double EXPM1_SERIES_LIMIT = 0x1.0p-12;
 
     // Implementation Notes
     //
@@ -442,76 +477,6 @@ public final class HurwitzZeta {
          * @see DD#frexp(int[])
          */
         DD apply(DD x, int n, long[] exp);
-    }
-
-    /** Context for the double-double zeta implementation. */
-    private static class Context {
-        /**
-         * Context for double precision.
-         * <ul>
-         * <li>N = 9
-         * <li>53-bits to stop the tail series
-         * <li>Regular {@link DD} power function for the most important terms
-         * </ul>
-         */
-        static final Context DOUBLE = new Context(9, 53, 0);
-        /**
-         * Context for double-double precision.
-         * <ul>
-         * <li>N = 15
-         * <li>106-bits to stop the tail series
-         * <li>Accurate {@link DDMath} power function for the most important terms
-         * </ul>
-         * <p>Note that accuracy is limited to approximately 105-bits.
-         */
-        static final Context DOUBLE_DOUBLE = new Context(15, 106, 1);
-
-        /** N. */
-        private final int n;
-        /** Precision in bits for convergence of the tail series. */
-        private final int precision;
-        /** Option for DD power function. */
-        private final int powOption;
-
-        /**
-         * Create an instance.
-         *
-         * @param n Number of terms to sum
-         * @param precision Convergence precision in bits for the tail series T
-         * @param powOption Option for power function
-         */
-        Context(int n, int precision, int powOption) {
-            this.n = n;
-            this.precision = precision;
-            this.powOption = powOption;
-        }
-
-        /**
-         * Gets N.
-         * @return n
-         */
-        int getN() {
-            return n;
-        }
-
-        /**
-         * Gets the precision in bits for the tail series T.
-         * @return the precision
-         */
-        int getPrecision() {
-            return precision;
-        }
-
-        /**
-         * Get the function to compute {@code x^y} terms not used in the series sum.
-         * May return an extended precision power function.
-         * @return function
-         */
-        ScaledPowOperator getPow() {
-            return (powOption & 1) == 0 ?
-                DD::pow :
-                DDMath::pow;
-        }
     }
 
     /** No instances. */
@@ -721,12 +686,9 @@ public final class HurwitzZeta {
         double ht = 0;
         if (t < SCALED_SUM_THRESHOLD) {
             ht = pow.apply(a, 0, -s * HALF);
+            // t is not zero: for a <= 2, a^-s >= 2^-350 (s < SINGLE_TERM_S); for a > 2 a
+            // result a^-s < 2^-2097 is detected by the zero test in zetaEm0.
             t = ht * UPSCALE_1022 * ht;
-            if (t == 0) {
-                // (a+k)^(1-s) / (s-1) is not 2^1022 larger than a^-s for any s > 1.
-                // The max is ~ 2^53 with a~2^53 and s~1.
-                return 0;
-            }
             scaled = true;
         }
 
@@ -770,6 +732,8 @@ public final class HurwitzZeta {
                 final double px = x * t;
                 // The convergence threshold is relative to the total S_k + x^(1-s) / (s-1).
                 // At the maximum N the tail is used without a convergence requirement.
+                // Fail-safe: with M = 16 the tail converges by k = 7 (see MAX_N); the forced
+                // tail is never used.
                 final DD f = emBracket(s, a, k, x, CONVERGED * (rs1 + s0 / px), k >= MAX_N);
                 if (f != null) {
                     return emResult(pow, s, a, k, x, t, ht, px, s0, s1, f, scaled);
@@ -1035,6 +999,7 @@ public final class HurwitzZeta {
             }
             // Asymptotic series: once the terms increase they cannot converge.
             if (j > M || c >= previous) {
+                // Fail-safe: force is not used (see MAX_N)
                 if (!force) {
                     return null;
                 }
@@ -1052,7 +1017,8 @@ public final class HurwitzZeta {
         // a + k = (x, xl) is exact
         final DD rx = reciprocal(x, twoSumLow(a, k, x));
         DD f = DD.fromQuotient(1, s - 1).add(rx.multiply(HALF));
-        // c_1 is included unless negligible (or truncated: j == 1 and c_1 >= stop)
+        // c_1 is included unless negligible (or truncated: j == 1 and c_1 >= stop;
+        // only possible with force)
         if (j > 1 || c1 < stop && c1 >= stop * NEGLIGIBLE_C1) {
             f = f.add(rx.square().multiply(DD.fromQuotient(s, 12))).add(sum);
         }
@@ -1156,419 +1122,6 @@ public final class HurwitzZeta {
     }
 
     /**
-     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} for negative {@code a}.
-     *
-     * <p>The zeta function for negative a can be computed by summing all terms (a+k)^-s
-     * until (a+k) is positive and then adding the zeta evaluation for (a+k). This has issues:
-     *
-     * <ul>
-     * <li>As the magnitude of a increases the number of terms to sum becomes impractical.
-     * <li>When s is odd the sum of (a+k)^-s for (a+k) below zero is negative. This results
-     * in cancellation when added to the zeta evaluation for (a+k) above zero and loss of
-     * precision close to roots of the function.
-     * <li>When a is a half-integer and s is odd all the terms for (a+k) below zero
-     * match corresponding terms for (a+k) above zero leading to total cancellation of all
-     * the negative terms.
-     * </ul>
-     *
-     * <p>This implementation computes the sum of (a+k)^-s below zero and above zero
-     * using double-double arithmetic. Addition of double-double sums for the two sides handles
-     * most of the cancellation when s is odd.
-     *
-     * <p>The special case when a is a half-integer and s is odd is handled with a call to
-     * evaluate only the remaining terms on the positive side.
-     * This is named as the reflection identity.
-     *
-     * <p>When the number of terms for (a+k) below zero is large this can be computed using
-     * a difference of zeta evaluations. This has negligible cancellation as one zeta evaluation
-     * will include {@code -1 < (a+k) < 0} and is much larger than the other zeta evaluation.
-     *
-     * <p><strong>Warning</strong>: No parameter validation is performed.
-     * The domain of {@code a} is expected to be negative.
-     *
-     * @param s Argument {@code s > 1} and integer
-     * @param a Argument {@code a < 0}
-     * @param ca Ceil(a)
-     * @return zeta(s, a)
-     */
-    // package-private for testing using s == 2 (trigamma function)
-    static double zetaNegativeImp(double s, double a, double ca) {
-        // Exponent for fractional representation
-        final int[] exp = {0};
-
-        // Check case of total cancellation
-        final boolean odd = SpecialMath.isOdd(s);
-        final double x = a - ca;
-        // If the term is half integer and s is even the computation can be recycled.
-        // Intentional float comparison.
-        final boolean halfInteger = x == -HALF;
-
-        if (odd && halfInteger) {
-            // Compute zeta(s, 1 - a)
-            if (s <= MAX_REFLECTION_S) {
-                // Use extended precision but evaluated with precision for a double result
-                final DD r = zetaImp((int) s, DD.ofDifference(1, a), null, exp, Context.DOUBLE);
-                return Math.scalb(r.hi(), exp[0]);
-            }
-            // All possible zeta(s, 1-a >= 1.5) underflow
-            return 0.0;
-        }
-
-        // Handle cancellation as x -> 0.5 using double-double precision.
-        // Eventually [0.5 +/- ulp(a)]^-s - [0.5 -/+ ulp(a)]^-s will overflow.
-        if (s >= LARGE_S) {
-            // Use the dominant term closest to zero
-            return odd && x > -HALF ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
-        }
-
-        // Integer s power function supported by double-double (DD)
-        final int is = (int) s;
-
-        // Compute the two terms either side of zero:
-        // -1 < x < 0 < x + 1 < 1
-        // These are the largest terms and contain most of the error of the function.
-        final DD xn = DD.of(x);
-        final DD xp = DD.ofSum(1, x);
-        final long[] expn = {0};
-        final long[] expp = {0};
-        final DD pn = DDMath.pow(xn, -is, expn);
-        final DD pp;
-        final long delta;
-        if (halfInteger) {
-            // s must be even so copy the existing positive-valued xn result
-            pp = pn;
-            expp[0] = expn[0];
-            delta = 0;
-        } else {
-            pp = DDMath.pow(xp, -is, expp);
-            delta = expp[0] - expn[0];
-            if (Math.abs(delta) > MAX_EXP_DELTA) {
-                // Cannot add these terms given the largest is [0.5, 1.0) with ulp 2^-106.
-                // All other individual terms are smaller so further DD computation is not possible.
-                return delta > 0 ?
-                    Math.scalb(pp.hi(), intExponent(expp[0])) :
-                    Math.scalb(pn.hi(), intExponent(expn[0]));
-            }
-        }
-
-        // Here the remaining series above and below zero are effectively both zeta
-        // evaluations with zeta(s >= 2, a > 1).
-        // This is always < 1.65 (exponent=0); individual terms x^-s < 1 (exponent<0).
-        // Exit early if remaining terms cannot be added.
-        // The result can be finite even if the rescaled terms are infinite. However
-        // we do not support further computation from infinite terms so check
-        // if anything can be added to these terms.
-        if (Math.max(expn[0], expp[0]) > MAX_EXP_DELTA) {
-            // Limit of double-double arithmetic.
-            // Add a scaled term avoiding overflow by re-scaling after the sum.
-            return Math.scalb(
-                pn.add(pp.scalb((int) delta)).hi(),
-                intExponent(expn[0])
-            );
-        }
-
-        // x = a - ceil(a) : x in -(1, 0)
-        // zeta(s, x + 1) + (-1)^s * [ zeta(s, -x) - zeta(s, 1 - a) ]
-        // z + za + zb
-
-        // We have the two largest power terms for each side.
-        // The remaining terms are increasingly smaller. Computing with
-        // double-double (DD) precision for the zeta evaluations should handle all
-        // but the most extreme cancellation close to the root.
-
-        // Evaluate zeta with extra precision when cancellation occurs
-        final Context c = odd ? Context.DOUBLE_DOUBLE : Context.DOUBLE;
-
-        exp[0] = intExponent(expp[0]);
-        DD z = zetaImp(is, xp, pp, exp, c);
-        int ez = exp[0];
-
-        DD za;
-        DD zb;
-        int eza;
-        int ezb;
-        // A single call to zeta uses many pow operations;
-        // use a direct sum when zeta will use more.
-        // Prepare the exponent for the term we have.
-        exp[0] = intExponent(expn[0]);
-        if (x - a > 2 * (c.getN() + 2)) {
-            // Note: The difference (za - zb) incurs cancellation.
-            // This should not be an issue as x in -(1, 0)
-            // and the series is strongly converging, e.g.
-            // zeta(2, 1)  = 1.6449
-            // zeta(2, 2)  = 0.6449
-            // zeta(2, 30) = 0.0339
-            // Significant cancellation (leading digits the same) is not possible.
-            if (halfInteger) {
-                // Already computed
-                za = z;
-                eza = ez;
-            } else {
-                // Take care to change the sign of a provided result for the zeta method.
-                za = zetaImp(is, xn.negate(), pn.abs(), exp, c);
-                eza = exp[0];
-            }
-            zb = zetaImp(is, DD.ofDifference(1, a), null, exp, c);
-            ezb = exp[0];
-            // Both terms are positive. Correct the sign for final addition.
-            if (odd) {
-                za = za.negate();
-            } else {
-                zb = zb.negate();
-            }
-        } else {
-            // Sum terms in ascending order of magnitude
-            // Using a double to track the iterations is fine as (a+n) is exact until > x.
-            za = pn;
-            eza = exp[0];
-            zb = DD.ZERO;
-            ezb = 0;
-            final long[] e = {0};
-            for (double aa = a; aa < x; aa += 1.0) {
-                final DD r = DD.of(aa).pow(-is, e);
-                zb = add(zb, ezb, r, intExponent(e[0]), exp);
-                ezb = exp[0];
-            }
-            // s >= 2. For any -1 < x < 0 : |x|^-s > zeta(s, |x|+1)
-            // No sort required for the summation by magnitude
-        }
-
-        // Sum in magnitude order
-        // zb < za : check z against za
-        if (ez > eza) {
-            // za,zb < z : za = za + zb
-            za = add(za, eza, zb, ezb, exp);
-            eza = exp[0];
-        } else {
-            // z,zb < za : z = z + zb
-            z = add(z, ez, zb, ezb, exp);
-            ez = exp[0];
-        }
-        // z = za + z
-        z = add(za, eza, z, ez, exp);
-        return Math.scalb(z.hi(), exp[0]);
-    }
-
-    /**
-     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} for positive {@code a}
-     * using double-double (DD) arithmetic.
-     *
-     * <p><strong>Warning</strong>: No parameter validation is performed.
-     * The domain of {@code a} is expected to be positive.
-     *
-     * <p>Support for sub-normal double values is provided by returning the
-     * result using a fractional representation in {@code [0.5, 1)} with
-     * a base-2 exponent.
-     *
-     * <p>The first term can be provided. This must be the fractional representation
-     * with the exponent in {@code exp}.
-     *
-     * @param s Argument {@code 1 < s <= 1837}
-     * @param a Argument {@code a > 0}
-     * @param a0 {@code a^-s} (can be null)
-     * @param exp base-2 exponent of the result.
-     * @param c Evaluation context.
-     * @return zeta(s, a) fractional part in [0.5, 1)
-     * @see DD#frexp(int[])
-     */
-    private static DD zetaImp(int s, DD a, DD a0, int[] exp, Context c) {
-        // Note:
-        // The power function uses a long exponent to support the full range
-        // of a double to an integer power: (2^1024)^(2^31) = 2^(2^10 * 2^31) = 2^(2^41)
-        // Here we can clip the long to an integer. The final result is either
-        // infinite or zero if the exponent is outside [-1075, 1024) so special
-        // routines are used to clip the long exponents to integer and add them
-        // without exceeding the range of an integer.
-        // Only the first term is above 1; all other terms are < 1 and can be added
-        // exactly even if sub-normal.
-        // Addition of fractional representations is handled by a special routine
-        // that can detect addition of zero. Use of scaled addition is not far slower
-        // that standard addition as the result from the power function has to be scaled
-        // for use in standard addition. So the amount of scaling is the same on each term
-        // and the extra expense is re-scaling the running sum.
-
-        // For the exponent of the power result
-        final long[] e = {0};
-
-        // Note:
-        // Computing with the standard DD pow function has enough accuracy to not accumulate
-        // error to the zeta result when a < 1 as the first term (provided) dominates the result.
-        // When a >> 1 then the terms are all similar magnitude and we may benefit from
-        // DDmath for the zeta result. However this result is then subtracted from a much larger
-        // term on the negative a computation; or only used for double precision on the complete
-        // cancellation path. In either case the full ~105 bits in the power result are not
-        // required from the pow series.
-
-        // Power function for main terms based on the context
-        final ScaledPowOperator pow = c.getPow();
-
-        // First term may be provided
-        final DD t0;
-        final int et0;
-        if (a0 == null) {
-            t0 = pow.apply(a, -s, e);
-            et0 = intExponent(e[0]);
-        } else {
-            t0 = a0;
-            et0 = exp[0];
-        }
-
-        // Edge case handling:
-        //
-        // Ignore asymptotic behavior as a -> inf.
-        // When a is large the series cannot use a+k. Occurs when a > 2^106.
-        // This function is never called with large a. The reflection case for
-        // half-integer a requires a < 2^53.
-        //
-        // This function is never called with 0 < a < 1 unless t0 is provided and finite.
-        // No check for overflow/large t0 is required.
-        // Underflow can occur for large s if a is large. The function is not called
-        // when s is extremely large so this case is handled after the
-        // major part of the sum has been computed.
-
-        // Now any (a+n)^-s cannot overflow and the sum cannot overflow.
-        // However the terms may be sub-normal and we can add them using a fractional
-        // representation with a separate base 2 exponent.
-
-        final int n = c.getN();
-        DD apn = a.add(n);
-
-        // Initialise sum with the first tail term: 0.5 * (a+n)^-s
-        DD sum = apn.pow(-s, e);
-        int es = addExponent(intExponent(e[0]), -1);
-        // S : k in [0, n-1]
-        // Note k=0 already computed as t0
-        for (int k = n - 1; k > 0; k--) {
-            // Descending k sums in order of magnitude for increased precision
-            final DD r = a.add(k).pow(-s, e);
-            sum = add(sum, es, r, intExponent(e[0]), exp);
-            es = exp[0];
-        }
-
-        // I : (a+p)^(1-s) / (s-1)
-        DD ti = pow.apply(apn, 1 - s, e);
-        long eti = e[0];
-        if (s > TWO) {
-            ti = ti.divide(s - 1).frexp(exp);
-            eti += exp[0];
-        }
-
-        // Add in magnitude order. When a in [0, 1] it may be the dominant term
-        if (et0 > eti) {
-            sum = add(sum, es, ti, intExponent(eti), exp);
-            sum = add(sum, exp[0], t0, et0, exp);
-        } else {
-            sum = add(sum, es, t0, et0, exp);
-            sum = add(sum, exp[0], ti, intExponent(eti), exp);
-        }
-        es = exp[0];
-
-        // If the sum of terms is far below min double value then stop.
-        // Check if the current sum cannot be added to
-        // Double.MIN_VALUE in the working precision.
-        if (es < MIN_DOUBLE_EXPONENT - c.getPrecision()) {
-            exp[0] = 0;
-            return DD.ZERO;
-        }
-
-        // T
-        // The following recycles the power term p: (a+n)^-(2k-1+s).
-        // This incorporates the factor for T, (a+n)^-s, into the sum terms.
-        // The first power is (a+n)^-(1+s) not (a+n)^-1.
-        // Terms cannot overflow using the fractional representation. This also
-        // allows the tail computation to continue further when an individual
-        // part of each term computation would underflow.
-        // Note:
-        // This has a drawback when s > (a+n) and the pochammer function (s)_2k grows
-        // faster than the term (a+n)^-(2k-1-s) reduces. For large s and/or a the
-        // power term would normally underflow and the tail is ignored. Here the
-        // convergence must be possible for all expected values of s and a.
-
-        // Rising factorial term : (s)_{2k-1}
-        DD f = DD.of(s).frexp(exp);
-        long ef = exp[0];
-
-        // Initialise (a+n)^-(2k-1+s) to (a+n)^-(1+s)
-        DD p = pow.apply(apn, -1 - s, e);
-        long ep = e[0];
-        // Divide by (a+n)^2 using multiplication
-        apn = pow.apply(apn, -2, e);
-        final long eapn = e[0];
-
-        // Set the scale for the tail series
-
-        // Sum of an alternating series as each F changes sign.
-        // Sum until terms will not impact the result.
-        // Use the tail precision to obtain a minimum exponent for terms.
-        final long stop = (long) es - c.getPrecision();
-
-        // s+2k-1
-        long s2k = s + 1L;
-        // Initialise with the first term.
-        // Avoids addition of fractional representation to zero (which has a zero exponent).
-        DD tsum = f.multiply(p).multiply(FDD[0]).frexp(exp);
-        long et = ef + ep + exp[0];
-        int etsum = intExponent(et);
-        for (int i = 1; i < FDD.length; i++) {
-            if (et < stop) {
-                break;
-            }
-            // p = (a+n)^-(2k-1+s)
-            p = p.multiply(apn).frexp(exp);
-            ep += exp[0] + eapn;
-            // f = s * (s+1) * (s+2) * ... * (s+2k-2)
-            // compute the multiplicand as a long as it cannot overflow when M is small
-            f = f.multiply(s2k * (s2k + 1L)).frexp(exp);
-            ef += exp[0];
-            s2k += 2L;
-            // f*p in [0.25, 2); FDD*2 is finite.
-            final DD t = f.multiply(p).multiply(FDD[i]).frexp(exp);
-            et = ef + ep + exp[0];
-            tsum = add(tsum, etsum, t, intExponent(et), exp);
-            etsum = exp[0];
-        }
-        return add(sum, es, tsum, etsum, exp);
-    }
-
-    /**
-     * Helper function to add the fractional representation of two DD numbers.
-     *
-     * <p>Handles the special case of adding {@link DD#ZERO} which has a zero exponent.
-     *
-     * @param a Addend a.
-     * @param ae Exponent of a.
-     * @param b Addend b.
-     * @param be Exponent of b.
-     * @param e Exponent of the result.
-     * @return the fraction part of the result
-     * @see DD#frexp(int[])
-     */
-    static DD add(DD a, int ae, DD b, int be, int[] e) {
-        // Add if the exponent overlap changes the larger 106-bit term
-        final int diff = intExponent((long) ae - be);
-        if (diff > MAX_EXP_DELTA) {
-            // return a, or b if a is zero
-            if (a.isZero()) {
-                e[0] = be;
-                return b;
-            }
-            e[0] = ae;
-            return a;
-        } else if (diff < -MAX_EXP_DELTA) {
-            // return b, or a if b is zero
-            if (b.isZero()) {
-                e[0] = ae;
-                return a;
-            }
-            e[0] = be;
-            return b;
-        }
-        final DD r = b.add(a.scalb(diff)).frexp(e);
-        e[0] = addExponent(e[0], be);
-        return r;
-    }
-
-    /**
      * Helper function to add the two exponents and maintain the [min, max]
      * range of an integer.
      *
@@ -1597,6 +1150,996 @@ public final class HurwitzZeta {
      */
     private static int intExponent(long e) {
         return SpecialMath.toInt(e);
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} when {@code a} is
+     * negative.
+     *
+     * <p>With {@code u = a - floor(a)} in {@code (0, 1)}:
+     *
+     * <pre>
+     * zeta(s, a) = C_s(u) - (-1)^s zeta(s, 1-a)
+     * C_s(u) = sum_{n in Z} (u+n)^-s = zeta(s, u) + (-1)^s zeta(s, 1-u)
+     * </pre>
+     *
+     * <p>For even s all terms of {@code C_s} are positive: there is no significant
+     * cancellation. For odd s the terms of {@code C_s} cancel when {@code u} is close to 1/2
+     * and the result cancels close to a root.
+     *
+     * <p>The function is evaluated in double precision with the two largest terms either side
+     * of zero computed in double-double precision:
+     *
+     * <ul>
+     * <li>Even s: {@link #zetaNegativeDoubleScaled}. There is no significant cancellation.
+     * <li>Odd s: a joint pass over the pairs of terms either side of zero
+     * ({@link #zetaNegativeJoint}); if an error bound shows the result is not accurate, the
+     * same in double-double precision ({@link #zetaNegativeJointDD}).
+     * <li>Odd s and a half-integer: total cancellation of {@code C_s}; the result is
+     * {@code zeta(s, 1-a)}.
+     * </ul>
+     *
+     * <p><strong>Warning</strong>: No parameter validation is performed.
+     *
+     * @param s Argument {@code s > 1} and integer
+     * @param a Argument {@code a < 0} (not an integer)
+     * @param ca Ceil(a)
+     * @return zeta(s, a)
+     */
+    // package-private for testing using s == 2 (trigamma function)
+    static double zetaNegativeImp(double s, double a, double ca) {
+        final boolean odd = SpecialMath.isOdd(s);
+        // x = a - ceil(a) in (-1, 0); u = 1 + x
+        final double x = a - ca;
+        // Intentional float comparison
+        if (odd && x == -HALF) {
+            // Total cancellation of C_s: zeta(s, 1-a). 1 - a is exact (half-integer a).
+            return zetaImp(s, 1 - a);
+        }
+        // Overflow for any non half-integer a when s >= 1067.
+        // The dominant term is for x or 1+x closest to zero.
+        if (s >= LARGE_S) {
+            return odd && x > -HALF ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+        }
+        final int is = (int) s;
+        // Overflow: the two largest terms are p = u^-s and q = (-1)^s (1-u)^-s with
+        // u = 1 + x (estimate only) and 1 - u = -x (exact). All other terms of the result have
+        // a magnitude below 4. Let m = max(|p|, |q|). Even s: the result is above m.
+        // Odd s (opposite signs): if min/max <= 1/2 the result magnitude is above m/2 - 4.
+        // Return infinity if this is above 2^1025 (margin for the log estimate).
+        final double lu = Math.log1p(x);
+        final double lv = Math.log(-x);
+        final double logM = -is * Math.min(lu, lv);
+        if (logM > OVERFLOW_LOG) {
+            if (!odd) {
+                return Double.POSITIVE_INFINITY;
+            }
+            // log(min/max) = -s |lu - lv| <= -ln(2)
+            if (is * Math.abs(lu - lv) >= LN2 && logM - LN2 > OVERFLOW_LOG) {
+                // Sign of the dominant term: u^-s > 0 if u < 1 - u
+                return lu < lv ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+            }
+        }
+        if (odd) {
+            // Z in double-double precision if computed by the double precision joint pass
+            final DD[] z = {null};
+            final int[] ez = {0};
+            final double r = zetaNegativeJoint(is, a, x, NEGATIVE_BITS, z, ez);
+            // NaN when the precision is not achieved
+            if (!Double.isNaN(r)) {
+                return r;
+            }
+            return zetaNegativeJointDD(is, a, JOINT_DD_K, z[0], ez[0]);
+        }
+        // Even s: all terms are positive. The cancellation of the terms is never measured
+        // as significant enough to require a full double-double computation.
+        return zetaNegativeDoubleScaled(is, a, x, ca, MAX_DIRECT);
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} when {@code a} is
+     * negative and {@code s} is even using double precision with the largest term each side
+     * of zero in double-double precision.
+     *
+     * <p>With {@code x = a - ceil(a)} in {@code (-1, 0)} the result is {@code r = D + R} with
+     * the leading pair {@code D = (1+x)^-s + x^-s} and the rest {@code R}: the remaining
+     * positive terms {@code zeta(s, 2+x)} and the remaining negative terms (a direct sum, or
+     * {@code zeta(s, 1-x) - zeta(s, 1-a)}). All terms are positive.
+     *
+     * <p>The leading terms are computed as fractions and exponents ({@link DD#pow(int, long[])})
+     * and combined at a common scale {@code 2^e}: there is no overflow. The rest is computed
+     * in absolute units ({@code |R| < 8}). The error bound of the leading pair (lead, units
+     * of {@code 2^e}) is {@code 16 s eps} of each term (the documented bound of
+     * {@link DD#pow(int, long[])}, eps = {@code 2^-106}) and {@code 2 eps} of the larger term
+     * for the addition.
+     *
+     * <p>{@code D} and {@code R} are added at the scale of {@code R}: if the scale of
+     * {@code D} is above {@code 2^1000} then {@code R} is negligible.
+     *
+     * <p>The magnitude of the rest is bounded before any zeta evaluation using the distance
+     * {@code d = min(1+x, -x)} to the nearest integer: each side is at most
+     * {@code (1+d)^-s (1 + (1+d)/(s-1))} and the zeta difference has two such parts, so
+     * {@code |R| <= Rb = 4 (1+d)^-s (1 + (1+d)/(s-1))}. Decisions:
+     *
+     * <ol>
+     * <li>Overflow: {@code |D| - Rb - lead >= 2^1024}: positive infinity.
+     * <li>Negligible rest: {@code Rb + lead <= 2^-60 (|D| - Rb - lead)}: return {@code D}
+     * (no zeta evaluations).
+     * <li>Otherwise compute the rest and return {@code D + R}.
+     * </ol>
+     *
+     * <p>The rest is at most about 0.19 of the result (s = 2, {@code u = 1/2}) and the error
+     * of the parts computed in double precision is small relative to the result. For even
+     * s the cancellation is never measured as significant enough to require a full
+     * double-double computation.
+     *
+     * @param s Argument s (even integer).
+     * @param a Argument a.
+     * @param x Fractional part {@code a - ceil(a)} in (-1, 0).
+     * @param ca Ceiling of a.
+     * @param maxDirect Maximum number of negative terms to sum directly.
+     * @return zeta(s, a)
+     */
+    private static double zetaNegativeDoubleScaled(int s, double a, double x, double ca,
+                                                   int maxDirect) {
+        // Largest terms each side of zero: (1+x)^-s = fp 2^ep and x^-s = fn 2^en.
+        // 1 + x is exact as a double-double.
+        final long[] exp = {0};
+        final DD fp = DD.ofSum(1, x).pow(-s, exp);
+        final long ep = exp[0];
+        final DD fn = DD.of(x).pow(-s, exp);
+        final long en = exp[0];
+        // Common scale 2^e. Both terms have a magnitude above 1 (|1+x|, |x| < 1) so e >= 1.
+        final int e = (int) Math.max(ep, en);
+        final DD p = fp.scalb((int) (ep - e));
+        final DD n = fn.scalb((int) (en - e));
+        final DD d = p.add(n);
+        final double ap = Math.abs(p.hi());
+        final double an = Math.abs(n.hi());
+        // Error of the leading pair (units of 2^e)
+        final double lead = (16.0 * s * (ap + an) + 2 * Math.max(ap, an)) * 0x1.0p-106;
+        // Bound on the magnitude of the rest (units of 2^e). Computed in logs (no underflow
+        // to a misleading value; exp underflows to 0 when negligible).
+        final double dist = Math.min(1 + x, -x);
+        final double rb = Math.exp(Math.log(4) - s * Math.log1p(dist) + Math.log1p((1 + dist) / (s - 1)) -
+            e * LN2);
+        final double ad = Math.abs(d.hi());
+        // Lower bound on |r| / 2^e
+        final double lo = ad - rb - lead;
+        // 1. Overflow: the result rounds to infinity if |r| >= 2^1024 (1 - 2^-54).
+        // Margin 2^-50 for the rounding of lo. Note lo > 0: |D| >= 2^(s+1) is the minimum
+        // at u = 1/2; the rest bound is at most 4.44 (s = 2, u = 1/2) where |D| = 8.
+        if (Math.scalb(lo * (1 - 0x1.0p-50), e) == Double.POSITIVE_INFINITY) {
+            return Double.POSITIVE_INFINITY;
+        }
+        // 2. Negligible rest
+        if (rb + lead <= NEG_REST_NEGLIGIBLE * lo) {
+            return Math.scalb(d.hi(), e);
+        }
+        // 3. Compute the rest R in absolute units (|R| < 8: no overflow; parts may be
+        // sub-normal or zero).
+        // Remaining positive side: zeta(s, 2+x). 2 + x is exact unless a in (-1, 0)
+        // has bits below 2^-52. First order correction for the round-off e2:
+        // zeta(s, b + e2) = zeta(s, b) - s e2 zeta(s+1, b) + O(e2^2).
+        final double b = 2 + x;
+        final double z2 = zetaImp(s, b);
+        DD rest = DD.of(z2);
+        final double e2 = DD.ofSum(2, x).lo();
+        if (e2 != 0) {
+            final double c = -s * e2 * zetaImp(s + 1, b);
+            rest = rest.add(c);
+        }
+        // Remaining negative side: (a+k)^-s for k in [0, -ca), i.e. excluding x.
+        if (-ca <= maxDirect) {
+            for (double t = a; t < x; t += 1) {
+                final double q = Math.pow(t, -s);
+                rest = rest.add(q);
+            }
+        } else {
+            // zeta(s, 1-x) - zeta(s, 1-a) (even s). 1 - x is exact for |a| >= 1.
+            final double za = zetaImp(s, 1 - x);
+            final double zb = -zetaImp(s, 1 - a);
+            rest = rest.add(za).add(zb);
+        }
+        // Combine D 2^e and R. Here e <= SCALED_D_MAX so D 2^e cannot overflow:
+        // if e > SCALED_D_MAX then |R| / 2^e < 2^-997 and the negligible rest exit is used.
+        return d.scalb(e).add(rest).hi();
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} for odd {@code s} when
+     * {@code a} is negative using a joint pass over the pairs of terms either side of zero.
+     *
+     * <p>With {@code x = a - ceil(a)} in {@code (-1, 0)}, {@code u = 1 + x} and {@code v = -x}:
+     *
+     * <pre>
+     * zeta(s, a) = C + Z
+     * C = zeta(s, u) - zeta(s, v) = sum_{k>=0} g(k),  g(k) = (u+k)^-s - (v+k)^-s
+     * Z = zeta(s, 1-a)
+     * </pre>
+     *
+     * <p>All {@code g(k)} have the sign of {@code v - u}: the sum {@code C} has no cancellation.
+     * Each pair is computed without cancellation as
+     * {@code g(k) = (v+k)^-s expm1(-s log1p(delta))} with {@code delta = (u - v) / (v + k)} and
+     * {@code u - v = 1 + 2x} (exact). The form is used if {@code |s log1p(delta)| <= 1}; otherwise
+     * the two powers are subtracted (their ratio exceeds e).
+     *
+     * <ul>
+     * <li>The leading pair {@code g(0)} is computed in double-double precision as a fraction and
+     * exponent (no overflow); the expm1 and log1p functions use series if
+     * {@code |s log1p(delta)| <= 0.5}.
+     * <li>The pairs {@code k >= 1} are summed in double precision until a remainder bound is
+     * negligible, or the Euler-Maclaurin tail of {@code g} at {@code k} converges. The tail
+     * terms are differences of powers using the same form.
+     * <li>{@code Z} is computed in double precision. If the result fails the error budget only
+     * because of the error of {@code Z}, {@code Z} is recomputed in double-double precision
+     * (exact argument) and the budget checked again.
+     * <li>Truncated form: if the number of negative terms {@code m = ceil(|a|)} is at most
+     * {@code JOINT_TRUNCATE_M}, only the pairs {@code k < m} are summed (no tail) and
+     * {@code Z = zeta(s, u+m)} (the positive terms without a partner). The double-double
+     * fallback uses the same rule, so it can reuse a recomputed {@code Z}.
+     * </ul>
+     *
+     * <p>The overflow and negligible rest exits follow {@link #zetaNegativeDoubleScaled}.
+     * Otherwise the result is accepted if a bound on its error is at most {@code 2^-bits} of
+     * the result. The bound sums the error of the leading pair ({@code 16 s eps} of each
+     * power, the documented bound of {@link DD#pow(int, long[])}, eps = {@code 2^-106}), of
+     * each part computed in double precision, and of {@code Z}. The remaining cancellation is
+     * between {@code C} and {@code Z} (near a root).
+     *
+     * @param s Argument s (odd integer).
+     * @param a Argument a.
+     * @param x Fractional part {@code a - ceil(a)} in (-1, 0); not -0.5.
+     * @param bits Required precision of the result (before the final rounding).
+     * @param zOut Z in double-double precision if recomputed (fraction; unchanged otherwise).
+     * @param ezOut Exponent of Z.
+     * @return zeta(s, a), or NaN if the precision is not achieved
+     */
+    private static double zetaNegativeJoint(int s, double a, double x, double bits, DD[] zOut, int[] ezOut) {
+        final double v = -x;
+        // u - v = 1 + 2x (exact as a double-double)
+        final DD w = DD.ofSum(1, 2 * x);
+        final long[] exp = {0};
+        final DD fv = DD.of(v).pow(-s, exp);
+        final long ev = exp[0];
+        // Leading pair g(0) = u^-s - v^-s = d 2^e
+        final DD delta0 = w.divide(v);
+        final double z0 = -s * Math.log1p(delta0.hi());
+        final int e;
+        final DD d;
+        final double lead;
+        if (Math.abs(z0) <= JOINT_Z0) {
+            e = (int) ev;
+            d = fv.multiply(expm1Small(log1pSmall(delta0).multiply(-s)));
+            // DD.pow error 16 s eps; the series, products and the quotient a few eps (margin 16 eps)
+            lead = (16.0 * s + 16) * 0x1.0p-106 * Math.abs(d.hi());
+        } else {
+            final DD fu = DD.ofSum(1, x).pow(-s, exp);
+            final long eu = exp[0];
+            e = (int) Math.max(eu, ev);
+            final DD p = fu.scalb((int) (eu - e));
+            final DD n = fv.scalb((int) (ev - e));
+            d = p.subtract(n);
+            final double ap = Math.abs(p.hi());
+            final double an = Math.abs(n.hi());
+            lead = (16.0 * s * (ap + an) + 2 * Math.max(ap, an)) * 0x1.0p-106;
+        }
+        // Exits as zetaNegativeDoubleScaled
+        final double ad = Math.abs(d.hi());
+        final double dist = Math.min(1 + x, v);
+        final double rb = Math.exp(Math.log(4) - s * Math.log1p(dist) + Math.log1p((1 + dist) / (s - 1)) -
+            e * LN2);
+        final double eps = Math.pow(2, -bits);
+        final double lo = ad - rb - lead;
+        if (lo > 0 && Math.scalb(lo * (1 - 0x1.0p-50), e) == Double.POSITIVE_INFINITY) {
+            return d.hi() > 0 ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+        }
+        if (rb + lead <= NEG_REST_NEGLIGIBLE * lo) {
+            return Math.scalb(d.hi(), e);
+        }
+        // The leading pair alone always achieves the precision: in the series form the error
+        // is (16 s + 16) eps of |g(0)|; in the two power form the ratio of the powers is above
+        // e^0.5 and the error is below (16 s + 2) eps of the larger power, below 82 s eps of
+        // |g(0)|. Both are below 2^-89 of |g(0)| for s < 1067.
+        // The scale e is at most SCALED_D_MAX: |g(0)| >= ~2^(e-52) (u - v >= 2^-53) and the
+        // rest bound is below 12; if e > SCALED_D_MAX the negligible rest exit is used.
+
+        // Joint pass over the pairs k >= 1 (absolute units).
+        // |C| >= |g(0)|: all pairs have the same sign.
+        final double logC = Math.log(ad) + e * LN2;
+        final double wh = w.hi();
+        final double logW = Math.log(Math.abs(wh));
+        // Convergence threshold for the Euler-Maclaurin terms (may be infinite)
+        final double thr = Math.scalb(ad * 0x1.0p-56, e);
+        DD rest = DD.ZERO;
+        // Error bound of the rest and count of parts (each may be sub-normal)
+        double err = 0;
+        int parts = 0;
+        // Truncated form: pairs k < m, then Z = zeta(s, u+m)
+        final double nm = 1 - Math.ceil(a);
+        final boolean truncated = nm <= JOINT_TRUNCATE_M;
+        final int kMax = truncated ? (int) nm - 1 : Integer.MAX_VALUE;
+        // The loop ends: the remainder bound decreases to zero as k increases. The tail
+        // usually converges first (at most 6 pairs on the domain test data).
+        for (int k = 1;; k++) {
+            if (k > kMax) {
+                break;
+            }
+            // Remainder bound on sum_{j>=k} |g(j)| with m = min(u, v) + k. Mean value theorem:
+            // |g(j)| = s |u - v| xi^(-s-1), xi >= m + j - k, so the sum <= |u - v| m^-s (s/m + 1).
+            // Also each side: sum <= 2 m^-s (1 + m/(s-1)).
+            final double m = dist + k;
+            final double logRem = -s * Math.log(m) + Math.min(logW + Math.log1p(s / m),
+                                                         LN2 + Math.log1p(m / (s - 1)));
+            if (logRem < logC + JOINT_LOG_NEGLIGIBLE) {
+                err += Math.exp(logRem);
+                break;
+            }
+            // Pair at k: y = v + k, t = u + k (rounded; the powers use the exact sums)
+            final double y = v + k;
+            final double t = (k + 1) + x;
+            final double yp = extPowxpn(v, k, -s);
+            final double sl = s * Math.log1p(wh / y);
+            final double l = sl / s;
+            final boolean useExpm1 = Math.abs(sl) <= JOINT_Z;
+            final double tp = useExpm1 ? 0 : extPowxpn(x, k + 1, -s);
+            final double g = jointDiff(s, l, yp, tp, useExpm1);
+            parts++;
+            if (truncated) {
+                rest = rest.add(g);
+                err += Math.abs(g) * 0x1.0p-49;
+                continue;
+            }
+            // Euler-Maclaurin tail of g at k: I + g(k)/2 + sum_j F_j (s)_(2j-1) D(s+2j-1)
+            // with D(p) = (u+k)^-p - (v+k)^-p and I = D(s-1) / (s-1).
+            final double iy = 1 / y;
+            final double it = 1 / t;
+            final double iy2 = iy * iy;
+            final double it2 = it * it;
+            double ypj = yp * iy;
+            double tpj = tp * it;
+            double q = s;
+            double bsum = 0;
+            double berr = 0;
+            double prev = Double.POSITIVE_INFINITY;
+            double stop = -1;
+            for (int j = 1;; j++) {
+                final int p = s + 2 * j - 1;
+                final double c = F[j - 1] * q * jointDiff(p, l, ypj, tpj, useExpm1);
+                final double ac = Math.abs(c);
+                if (ac <= thr) {
+                    stop = ac;
+                    break;
+                }
+                // Fail-safe: the terms diverge before JOINT_M terms are used
+                if (ac >= prev || j > JOINT_M) {
+                    // This path is reachable by ac >= prev. Coverage checks cannot observe it: javac
+                    // jumps from the first condition directly to the loop exit; the break instruction
+                    // is only executed by the second condition.
+                    break;
+                }
+                prev = ac;
+                bsum += c;
+                berr += ac * (16 + 8 * j + Math.abs(p * l)) * 0x1.0p-53;
+                ypj *= iy2;
+                tpj *= it2;
+                q *= (double) p * (p + 1);
+            }
+            if (stop >= 0) {
+                // Converged
+                final double di = jointDiff(s - 1, l, yp * y, tp * t, useExpm1) / (s - 1);
+                rest = rest.add(di).add(0.5 * g).add(bsum);
+                err += (Math.abs(di) + 0.5 * Math.abs(g)) * 0x1.0p-48 + berr + 2 * stop +
+                    Math.abs(bsum) * 0x1.0p-52;
+                parts += 2;
+                break;
+            }
+            rest = rest.add(g);
+            err += Math.abs(g) * 0x1.0p-49;
+        }
+        // Z = zeta(s, 1-a), or zeta(s, u+m) with u+m = (1+m)+x; the argument may be rounded
+        final DD za = truncated ? DD.ofSum(1 + nm, x) : DD.ofDifference(1, a);
+        final double z = zetaImp(s, za.hi());
+        double errZ = z * 0x1.0p-51;
+        if (za.lo() != 0) {
+            errZ += s * 0x1.0p-53 * z;
+        }
+        // Parts: the pairs plus Z
+        err += (parts + 1) * 0x1.0p-1073;
+        // Combine (e <= SCALED_D_MAX: the scaled pair cannot overflow)
+        final double leadE = Math.scalb(lead, e);
+        // Sum without Z (exact scaling of the pairs, error terms are bounds)
+        final DD c = d.scalb(e).add(rest);
+        final double r = c.add(z).hi();
+        if (err + leadE + errZ <= eps * Math.abs(r)) {
+            return r;
+        }
+        // Z in double-double precision if the error without Z is within the budget.
+        // |r| is not known before Z is recomputed: use the estimate less the error of Z.
+        final double errC = err + leadE;
+        if (errC <= eps * (Math.abs(r) + errZ)) {
+            final int[] ez = {0};
+            final DD zd = zetaDD(s, za, ez);
+            zOut[0] = zd;
+            ezOut[0] = ez[0];
+            // The DD zeta error is ~2 eps (margin 2^-100 relative)
+            final DD zk = zd.scalb(ez[0]);
+            final double r2 = c.add(zk).hi();
+            if (errC + Math.abs(zk.hi()) * 0x1.0p-100 + 0x1.0p-1073 <= eps * Math.abs(r2)) {
+                return r2;
+            }
+        }
+        return Double.NaN;
+    }
+
+    /**
+     * Compute the difference {@code (u+k)^-p - (v+k)^-p} given {@code l = log1p((u - v) / (v + k))}
+     * and the powers {@code yp = (v+k)^-p} and {@code tp = (u+k)^-p} (unused with expm1).
+     *
+     * @param p Power.
+     * @param l Log of the ratio {@code (u+k) / (v+k)}.
+     * @param yp Power {@code (v+k)^-p}.
+     * @param tp Power {@code (u+k)^-p}.
+     * @param useExpm1 Use {@code yp expm1(-p l)}.
+     * @return the difference
+     */
+    private static double jointDiff(int p, double l, double yp, double tp, boolean useExpm1) {
+        return useExpm1 ? yp * Math.expm1(-p * l) : tp - yp;
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)} when {@code a} is
+     * negative and {@code s} is odd using a joint pass in double-double precision.
+     *
+     * <p>With {@code x = a - ceil(a)} in {@code (-1, 0)}, {@code u = 1 + x}, {@code v = -x} and
+     * {@code d = u - v = 1 + 2x}:
+     *
+     * <pre>
+     * zeta(s, a) = C + Z
+     * C = sum_{k>=0} g(k),  g(k) = (u+k)^-s - (v+k)^-s = (v+k)^-s expm1(-s L(k))
+     * L(k) = log1p(d / (v+k)) = 2 atanh(d / (2k+1))      (u + v = 1)
+     *      = 2 sum_j D_j (2k+1)^-(2j+1),  D_j = d^(2j+1) / (2j+1)
+     * Z = zeta(s, 1-a)
+     * </pre>
+     *
+     * <p>The coefficients {@code D_j} are shared by all pairs: each pair uses one double-double
+     * power and the series in {@code 1 / (2k+1)}.
+     *
+     * <p>This method is used when the double precision joint pass cannot achieve the
+     * precision: close to a root, where {@code u} is close to 1/2 and {@code |s L(k)|} is
+     * small (below 0.05; roots that require this method have {@code s <= 21}). The series
+     * forms of {@code L} and {@code expm1} (and the recursion for {@code E(p)}) do not lose
+     * precision to cancellation for any {@code |s L|}; their cost increases with
+     * {@code |s L|} and they are not intended for arguments far from a half-integer.
+     *
+     * <p>The pairs {@code k < K} are summed; then the Euler-Maclaurin tail of {@code g} at
+     * {@code K}: {@code I + g(K)/2 + sum_j F_j (s)_(2j-1) D(s+2j-1)} with
+     * {@code D(p) = (v+K)^-p E(p)}, {@code E(p) = expm1(-p L(K))} and {@code I = D(s-1)/(s-1)}.
+     * {@code E(p+2) = E(p) + E(2) + E(p) E(2)} (no cancellation).
+     *
+     * <p>The cancellation of the pairs is avoided: the remaining cancellation is between
+     * {@code C} and {@code Z}.
+     *
+     * <p>Truncated form: with {@code m = ceil(|a|)} negative terms and
+     * {@code m <= jointTruncateM}, only the pairs {@code k < m} are summed (no tail) and
+     * {@code Z = zeta(s, u+m)} holds the positive terms without a partner:
+     * {@code zeta(s, a) = sum_{k<m} g(k) + zeta(s, u+m)}. The pairs {@code k >= m} have the
+     * sign of {@code C} and the opposite sign to {@code Z}: moving them reduces both parts
+     * (no larger cancellation). A remainder exit at {@code k} is valid for either form.
+     *
+     * @param s Argument s (odd integer).
+     * @param a Argument a (not an integer or a half-integer).
+     * @param kTail Position K of the tail.
+     * @param z Z = zeta(s, 1-a), or zeta(s, u+m) for the truncated form, as a double-double
+     * fraction (computed if null).
+     * @param ez Exponent of Z.
+     * @return zeta(s, a)
+     */
+    private static double zetaNegativeJointDD(int s, double a, int kTail, DD z, int ez) {
+        final double x = a - Math.ceil(a);
+        final double v = -x;
+        final DD d = DD.ofSum(1, 2 * x);
+        final long[] exp = {0};
+        // Scale 2^-e0 for all terms: v^-s. Here u^-s / v^-s = exp(-s L(0)) is close to 1.
+        final DD fv0 = DD.of(v).pow(-s, exp);
+        final long ev0 = exp[0];
+        final long e0 = ev0;
+        // Shared atanh coefficients D_j = d^(2j+1) / (2j+1) (lazy)
+        final List<DD> dj = new ArrayList<>();
+        dj.add(d);
+        final DD d2 = d.square();
+
+        DD c = DD.ZERO;
+        // Truncated form: pairs k < m, then Z = zeta(s, u+m)
+        final double nm = 1 - Math.ceil(a);
+        final boolean truncated = nm <= JOINT_TRUNCATE_M;
+        final int kMax = truncated ? (int) nm - 1 : Integer.MAX_VALUE;
+        // There is no exit when a bound on the remaining pairs is negligible (large s): the
+        // Euler-Maclaurin tail at K is then also negligible and the result is equally accurate.
+        for (int k = 0;; k++) {
+            // y = v + k (exact); (v+k)^-s scaled
+            final DD y = DD.ofSum(v, k);
+            final DD fy;
+            final long ey;
+            if (k == 0) {
+                fy = fv0;
+                ey = ev0;
+            } else {
+                fy = y.pow(-s, exp);
+                ey = exp[0];
+            }
+            final DD yp = fy.scalb((int) Math.max(ey - e0, -2000));
+            // L(k) by the shared series; E(-L) shared by the pair and the tail
+            final DD l = jointLog(dj, d2, k);
+            final DD e1 = expm1Neg(l);
+            final DD g = yp.multiply(expm1Mul(e1, s));
+            if (truncated) {
+                c = c.add(g);
+                if (k == kMax) {
+                    break;
+                }
+                continue;
+            }
+            if (k < kTail) {
+                c = c.add(g);
+                continue;
+            }
+            // Euler-Maclaurin tail at K = k
+            final double thr = Math.abs(c.add(g).hi()) * JOINT_DD_EPS;
+            final DD iy = DD.ONE.divide(y);
+            final DD iy2 = iy.square();
+            // I = D(s-1) / (s-1)
+            final DD dsm1 = yp.multiply(y).multiply(expm1Mul(e1, s - 1));
+            DD tail = dsm1.divide(s - 1).add(g.multiply(0.5));
+            // Terms j >= 1: p = s + 2j - 1
+            final DD e2 = expm1Mul(e1, 2);
+            DD ep = expm1Mul(e1, s - 1);
+            DD ypj = yp.multiply(iy);
+            DD q = DD.of(s);
+            double prev = Double.POSITIVE_INFINITY;
+            // Fail-safe: the terms converge before the end of the table and before they
+            // diverge (asymptotic series): the test at >= prev is not used
+            for (int j = 1; j < FDD.length; j++) {
+                final int p = s + 2 * j - 1;
+                // E(p) = E(p-2) + E(2) + E(p-2) E(2)
+                ep = ep.add(e2).add(ep.multiply(e2));
+                final DD dp = ypj.multiply(ep);
+                final DD term = dp.multiply(q).multiply(FDD[j - 1]);
+                final double at = Math.abs(term.hi());
+                if (at <= thr || at >= prev) {
+                    // This path is reachable by at <= thr. Coverage checks cannot observe it: javac
+                    // jumps from the first condition directly to the loop exit; the break instruction
+                    // is only executed by the second condition.
+                    break;
+                }
+                prev = at;
+                tail = tail.add(term);
+                ypj = ypj.multiply(iy2);
+                q = q.multiply((double) p * (p + 1));
+            }
+            c = c.add(tail);
+            break;
+        }
+        // Z = zeta(s, 1-a), or zeta(s, u+m) with u+m = (1+m)+x (exact as a double-double)
+        final DD zd;
+        final int ezd;
+        if (z == null) {
+            final int[] e = {0};
+            final DD za = truncated ? DD.ofSum(1 + nm, x) : DD.ofDifference(1, a);
+            zd = zetaDD(s, za, e);
+            ezd = e[0];
+        } else {
+            zd = z;
+            ezd = ez;
+        }
+        // Combine. Here e0 <= SCALED_D_MAX so the scaled C cannot overflow: a larger scale
+        // uses the negligible rest exit of the double precision joint pass.
+        return c.scalb((int) e0).add(zd.scalb(ezd)).hi();
+    }
+
+    /**
+     * Compute {@code exp(-x) - 1} in double-double precision for small {@code |x|}.
+     *
+     * <p>The argument is halved to {@code |z| <= 2^-12}; the Taylor series uses the reciprocal
+     * factorials (no division); the result is doubled using {@code E(2z) = E(z) (2 + E(z))}
+     * (no cancellation).
+     *
+     * @param x Argument.
+     * @return expm1(-x)
+     */
+    private static DD expm1Neg(DD x) {
+        DD z = x.negate();
+        int r = 0;
+        if (Math.abs(z.hi()) > EXPM1_SERIES_LIMIT) {
+            r = Math.getExponent(z.hi()) - Math.getExponent(EXPM1_SERIES_LIMIT) + 1;
+            z = z.scalb(-r);
+        }
+        DD sum = z;
+        DD zp = z;
+        // Fail-safe loop limit: |z| <= 2^-12 converges by n ~ 9 (z^n / n! < 2^-110)
+        for (int n = 2; n < INV_FACTORIAL.length; n++) {
+            zp = zp.multiply(z);
+            final DD t = zp.multiply(INV_FACTORIAL[n]);
+            sum = sum.add(t);
+            if (Math.abs(t.hi()) <= JOINT_DD_EPS * Math.abs(sum.hi())) {
+                break;
+            }
+        }
+        for (int i = 0; i < r; i++) {
+            sum = sum.multiply(sum.add(2));
+        }
+        return sum;
+    }
+
+    /**
+     * Compute {@code E(n) = exp(n y) - 1} given {@code E(1) = exp(y) - 1} by binary powering
+     * using {@code E(a + b) = E(a) + E(b) + E(a) E(b)}.
+     *
+     * @param e1 E(1).
+     * @param n Multiple (n > 0).
+     * @return E(n)
+     */
+    private static DD expm1Mul(DD e1, int n) {
+        DD result = null;
+        DD base = e1;
+        int m = n;
+        for (;;) {
+            if ((m & 1) != 0) {
+                result = result == null ? base : result.add(base).add(result.multiply(base));
+            }
+            m >>>= 1;
+            if (m == 0) {
+                return result;
+            }
+            base = base.multiply(base.add(2));
+        }
+    }
+
+    /**
+     * Compute {@code L(k) = 2 atanh(d / (2k+1))} using the shared coefficients
+     * {@code D_j = d^(2j+1) / (2j+1)}, extended as required.
+     *
+     * @param dj Coefficients D_j (extended in place).
+     * @param d2 d^2.
+     * @param k Index k.
+     * @return L(k)
+     */
+    private static DD jointLog(List<DD> dj, DD d2, int k) {
+        final DD q = DD.ONE.divide(2.0 * k + 1);
+        final DD q2 = q.square();
+        DD qp = q;
+        DD sum = dj.get(0).multiply(q);
+        for (int j = 1;; j++) {
+            if (j == dj.size()) {
+                // d^(2j+1) / (2j+1) from the previous: D_(j-1) (2j-1) d^2 / (2j+1)
+                dj.add(dj.get(j - 1).multiply(2 * j - 1).multiply(d2).divide(2 * j + 1));
+            }
+            qp = qp.multiply(q2);
+            final DD t = dj.get(j).multiply(qp);
+            sum = sum.add(t);
+            if (Math.abs(t.hi()) <= JOINT_DD_EPS * Math.abs(sum.hi())) {
+                return sum.scalb(1);
+            }
+        }
+    }
+
+    /**
+     * Compute {@code log(1 + x)} in double-double precision for {@code |x| <= 0.25} using
+     * {@code 2 atanh(x / (2 + x))}.
+     *
+     * @param x Argument.
+     * @return log1p(x)
+     */
+    private static DD log1pSmall(DD x) {
+        final DD w = x.divide(x.add(2));
+        final DD w2 = w.square();
+        DD sum = w;
+        DD t = w;
+        for (int j = 3;; j += 2) {
+            t = t.multiply(w2);
+            final DD c = t.divide(j);
+            sum = sum.add(c);
+            if (Math.abs(c.hi()) <= 0x1.0p-110 * Math.abs(sum.hi())) {
+                return sum.scalb(1);
+            }
+        }
+    }
+
+    /**
+     * Compute {@code exp(x) - 1} in double-double precision for {@code |x| <= 0.5} using the
+     * Taylor series.
+     *
+     * @param x Argument.
+     * @return expm1(x)
+     */
+    private static DD expm1Small(DD x) {
+        DD sum = x;
+        DD t = x;
+        for (int n = 2;; n++) {
+            t = t.multiply(x).divide(n);
+            sum = sum.add(t);
+            if (Math.abs(t.hi()) <= 0x1.0p-110 * Math.abs(sum.hi())) {
+                return sum;
+            }
+        }
+    }
+
+    /**
+     * Helper function to add the fractional representation of two DD numbers.
+     *
+     * <p>Note a DD has a floating mantissa of 106+ bits. This method adds terms
+     * whose exponents differ by up to 109 bits; a smaller term is ignored. This
+     * matches the 2^-109 tolerance of the double-double context. The first ignored
+     * difference (110 bits) would change the result with probability ~0.125.
+     *
+     * @param a Addend a.
+     * @param ae Exponent of a.
+     * @param b Addend b.
+     * @param be Exponent of b.
+     * @param e Exponent of the result.
+     * @return the fraction part of the result
+     */
+    // package-private for testing
+    static DD add(DD a, int ae, DD b, int be, int[] e) {
+        // Add if the overlap is within 109-bits.
+        final long diff = (long) ae - be;
+        if (Math.abs(diff) > 109) {
+            // Special case where the exponent of zero is 0.
+            // This may be larger than the exponent of the other term.
+            if (ae > be) {
+                if (a.isZero()) {
+                    e[0] = be;
+                    return b;
+                }
+                e[0] = ae;
+                return a;
+            } else {
+                if (b.isZero()) {
+                    e[0] = ae;
+                    return a;
+                }
+                e[0] = be;
+                return b;
+            }
+        }
+        final DD r = b.add(a.scalb((int) diff)).frexp(e);
+        e[0] = addExponent(e[0], be);
+        return r;
+    }
+
+    /**
+     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)}.
+     *
+     * <p><strong>Warning</strong>: No parameter validation is performed.
+     * The domain of {@code a} is expected to be positive.
+     *
+     * <p>Support for sub-normal double values is provided by returning the
+     * result using a fractional representation in {@code [0.5, 1)} with
+     * a base-2 exponent.
+     *
+     * <p>The terms of the series use the extended precision power function
+     * ({@link DDMath#pow(DD, int, long[])}) until the remaining terms are too small for the
+     * error of the standard power function ({@link DD#pow(int, long[])}) to change the result.
+     *
+     * @param s Argument {@code s > 1}, expected {@code s < 1024}
+     * @param a Argument {@code a >= 1}
+     * @param exp base-2 exponent of the result.
+     * @return zeta(s, a) fractional part in [0.5, 1)
+     * @see DD#frexp(int[])
+     */
+    private static DD zetaDD(int s, DD a, int[] exp) {
+        // Note:
+        // The power function uses a long exponent to support the full range
+        // of a double to an integer power: (2^1024)^(2^31) = 2^(2^10 * 2^31) = 2^(2^41)
+        // Here we can clip the long to an integer. The final result is either
+        // infinite or zero if the exponent is outside [-1075, 1024) so special
+        // routines are used to clip the long exponents to integer and add them
+        // without exceeding the range of an integer.
+        // Only the first term is above 1; all other terms are < 1 and can be added
+        // exactly even if sub-normal.
+        // Since scaling of the power result would be required to add in standard representation
+        // the cost of this is an additional re-scaling (scalb) after each addition. This
+        // is negligible compared to the cost of a power function evaluation.
+
+        final long[] e = {0};
+
+        // Power function for the series (allows switching to a faster method)
+        ScaledPowOperator powS = DDMath::pow;
+        // Switch the series power to DD.pow when its error cannot change the result.
+        // DD.pow(x, n) relative error is ~2|n| eps (eps = 2^-106; measured max < 2|n|
+        // for |n| > 3, 3.5 (|n| - 1) for |n| = 2, 3). All remaining terms sum to R_k, so the
+        // added error is < 2s eps R_k. Require this below the context epsilon relative to
+        // the kept sum S_k, with a factor 2 margin: R_k <= S_k * epsilon / (4 s eps).
+        boolean powSwitch = true;
+        final double logSwitch = Math.log(DD_CONVERGED * 0x1.0p106 / (4.0 * s));
+
+        // First term
+        final DD t0 = DDMath.pow(a, -s, e);
+        final int et0 = intExponent(e[0]);
+
+        // Large a: no asymptotic trap is required. At k=0 the Euler-Maclaurin tail at x = a
+        // converges at its first term when s(s-1)/(12 a^2) is below epsilon (a > ~s 2^53
+        // for epsilon 2^-109); the result is then I + t0/2 (DLMF 25.11.43) with no forward
+        // terms. Below this the required correction terms are added at k=0.
+
+        // No single term exit: a >= 1 so t0 <= 1 and the remaining terms are not negligible.
+        // Any (a+n)^-s cannot overflow and the sum cannot overflow.
+        // However the terms may be sub-normal and we can add them using a fractional
+        // representation with a separate base 2 exponent.
+
+        // Dynamic N: the terms (a+k)^-s are computed in ascending k and kept. At each
+        // x = a + k the Euler-Maclaurin tail at x is tested (converged, diverged or M terms).
+        // On exit the kept terms are summed in ascending order of magnitude: a
+        // double-double sum is only accurate to ~106 bits when the terms ascend.
+        // The convergence tests use a natural log estimate of the forward sum.
+        // There is no exit using only the forward sum when a bound on the remaining terms
+        // is negligible (large s): the Euler-Maclaurin tail at x is then also negligible
+        // and the tail exit is equally accurate.
+        final double logEps = Math.log(DD_CONVERGED);
+        final DD[] terms = new DD[DD_MAX_N + 1];
+        final int[] eterms = new int[DD_MAX_N + 1];
+        terms[0] = t0;
+        eterms[0] = et0;
+        double logEst = Double.NEGATIVE_INFINITY;
+        for (int k = 0;; k++) {
+            if (powSwitch && k != 0) {
+                // Bound on the remaining terms: sum_{j>=k} (a+j)^-s <= (a+k)^-s (1 + (a+k)/(s-1))
+                final double xk = a.hi() + k;
+                final double logRem = -s * Math.log(xk) + Math.log1p(xk / (s - 1));
+                if (logRem <= logSwitch + logEst) {
+                    powS = DD::pow;
+                    powSwitch = false;
+                }
+            }
+            final DD x = a.add(k);
+            // x^-s
+            if (k != 0) {
+                terms[k] = powS.apply(x, -s, e);
+                eterms[k] = intExponent(e[0]);
+            }
+            final DD px = terms[k];
+            final int epx = eterms[k];
+            // Estimate of the integral term I = x^(1-s) / (s-1) = x^-s * x / (s-1)
+            // Natural log of x^-s (the fraction log is shared by the estimates below)
+            final double logPxf = Math.log(Math.abs(px.hi()));
+            final double logPx = logPxf + epx * LN2;
+            final double logI = logPx + Math.log(x.hi() / (s - 1));
+            // First tail term x^-s / 2
+            final int eth = addExponent(epx, -1);
+            final double logStop = logEps + logAddExp(logEst,
+                logAddExp(logI, logPxf + eth * LN2));
+            // Stop threshold as a fraction and power of 2: exp(logStop) = mStop * 2^cStop,
+            // mStop in [0.5, 1]. The tail terms are compared using their exponent
+            // (no log in the loop).
+            final long cStop = (long) Math.ceil(logStop / LN2);
+            final double mStop = Math.exp(logStop - cStop * LN2);
+
+            // T: sum_j B_2j / (2j)! (s)_(2j-1) x^-(2j-1+s), alternating in sign.
+            // Terms use a fractional representation (no overflow or underflow).
+            // Fail-safe: the tail always converges before DD_MAX_N (see DD_MAX_N)
+            final boolean force = k >= DD_MAX_N;
+            // Rising factorial term : (s)_{2j-1}
+            DD f = DD.of(s).frexp(exp);
+            long ef = exp[0];
+            // x^-(2j-1+s), initialised to x^-(1+s) = x^-s / x
+            // Divide by the fraction of x: the DD split overflows for |x| > 2^996.
+            final DD xf = x.frexp(exp);
+            final int ex = exp[0];
+            DD p = px.divide(xf).frexp(exp);
+            long ep = (long) epx + exp[0] - ex;
+            // x^-2 for the multiplication; computed on first use
+            DD x2 = null;
+            long ex2 = 0;
+            // The tail sum is null until the first term is added.
+            // Avoids addition of fractional representation to zero (which has a zero exponent).
+            DD tsum = null;
+            int etsum = 0;
+            // Previous term |t| = mPrev * 2^ePrev
+            long ePrev = Long.MAX_VALUE;
+            double mPrev = 0;
+            boolean converged = false;
+            int j;
+            for (j = 0; j < DD_M; j++) {
+                if (j != 0) {
+                    // p = x^-(2j-1+s)
+                    if (x2 == null) {
+                        // Divide by x^2 using multiplication
+                        x2 = DDMath.pow(x, -2, e);
+                        ex2 = e[0];
+                    }
+                    p = p.multiply(x2).frexp(exp);
+                    ep += exp[0] + ex2;
+                    // f = s * (s+1) * (s+2) * ... * (s+2j-2)
+                    // compute the multiplicand as a long as it cannot overflow when M is small
+                    f = f.multiply((s + (2L * j) - 1) * (s + (2L * j))).frexp(exp);
+                    ef += exp[0];
+                }
+                // FDD is finite. f*p in [0.25, 2).
+                final DD t = f.multiply(p).multiply(FDD[j]).frexp(exp);
+                final long et = ef + ep + exp[0];
+                final double mt = Math.abs(t.hi());
+                // Stop before a term that cannot change the result.
+                // |t| < 2^et as mt in [0.5, 1]; if et == cStop compare the fractions.
+                if (et < cStop || et == cStop && mt <= mStop) {
+                    converged = true;
+                    break;
+                }
+                // Divergence: the term is not smaller than the previous term
+                if (et > ePrev || et == ePrev && mt >= mPrev) {
+                    break;
+                }
+                ePrev = et;
+                mPrev = mt;
+                if (tsum == null) {
+                    tsum = t;
+                    etsum = intExponent(et);
+                } else {
+                    tsum = add(tsum, etsum, t, intExponent(et), exp);
+                    etsum = exp[0];
+                }
+            }
+            // Exit with the Euler-Maclaurin tail at x = a + k
+            if (converged || force) {
+                // I may dominate the result: compute x^(1-s) with the power function for
+                // the important terms (the estimate above uses the series power).
+                DD ti = DDMath.pow(x, 1 - s, e);
+                final long el = e[0];
+                ti = ti.divide(s - 1).frexp(exp);
+                final int eti = intExponent(el + exp[0]);
+                // Sum in ascending order of magnitude: T, x^-s / 2, terms k-1 .. 1
+                DD sum = px;
+                int es = eth;
+                // Fail-safe: the tail sum is null only if the first tail term is below the
+                // threshold, which requires x > ~s 2^52 (here x < 2^53)
+                if (tsum != null) {
+                    sum = add(tsum, etsum, px, eth, exp);
+                    es = exp[0];
+                }
+                for (int i = k - 1; i > 0; i--) {
+                    sum = add(sum, es, terms[i], eterms[i], exp);
+                    es = exp[0];
+                }
+                if (k == 0) {
+                    return add(sum, es, ti, eti, exp);
+                }
+                // When a in [0, 1] t0 may be the dominant term. Add I and t0 in magnitude order.
+                if (et0 > eti) {
+                    sum = add(sum, es, ti, eti, exp);
+                    return add(sum, exp[0], t0, et0, exp);
+                }
+                sum = add(sum, es, t0, et0, exp);
+                return add(sum, exp[0], ti, eti, exp);
+            }
+            logEst = logAddExp(logEst, logPx);
+        }
+    }
+
+    /**
+     * Compute log(exp(p) + exp(q)): the log of a sum of two values given as logs.
+     *
+     * <p>p and q are logs of values that can be far outside the double range
+     * (e.g. log(2^-8500)), so exp(p) and exp(q) cannot be formed directly. Factor out
+     * the larger value, with {@code max = max(p, q)} and {@code min = min(p, q)}:
+     * <pre>
+     * log(exp(p) + exp(q)) = log(exp(max) * (1 + exp(min - max)))
+     *                      = max + log(1 + exp(min - max))
+     * </pre>
+     * <p>{@code d = min - max <= 0}, so {@code exp(d)} is in [0, 1] and cannot
+     * overflow; if it underflows to 0 the smaller value is negligible and the result
+     * is max.
+     *
+     * @param p the log of the first value
+     * @param q the log of the second value
+     * @return log(exp(p) + exp(q))
+     */
+    private static double logAddExp(double p, double q) {
+        // Zero term: log(0) = -inf. Avoids NaN from -inf - -inf.
+        // (A single -inf argument is handled by the formula: exp(-inf) = 0.)
+        if (p == Double.NEGATIVE_INFINITY) {
+            return q;
+        }
+        final double max = Math.max(p, q);
+        return max + Math.log1p(Math.exp(Math.min(p, q) - max));
     }
 
     /**
