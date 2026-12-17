@@ -542,7 +542,7 @@ class HurwitzZetaTest {
      * Precomputed factors for {@code k}-th element of the tail function {@code T}.
      * Uses Bernoulli number {@code B_2k} divided by {@code 2k!}.
      * Precomputed for use in test implementations.
-     * This is the inverse of table {@link #M}.
+     * This is the inverse of table {@link #RF}.
      */
     private static final double[] F = {
         0.08333333333333333,
@@ -1171,8 +1171,7 @@ class HurwitzZetaTest {
          *
          * <p>The domain is limited by the single-term trap for large {@code s}
          * ({@link #SINGLE_TERM_S}): the exponent is {@code -s}, {@code 1-s}, or half of
-         * these for a scaled power, so {@code |z| < 350}. For the wider domain
-         * including {@code x + n < 1} see {@link #extPow(double, int, double)}.
+         * these for a scaled power, so {@code |z| < 350}.
          *
          * @param x the argument x ({@code 0 < x < 2^53})
          * @param n the argument n ({@code >= 1})
