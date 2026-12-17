@@ -1166,24 +1166,6 @@ class HurwitzZetaTest {
         }
 
         /**
-         * Extended precision power function {@code (x+y)^z}.
-         *
-         * <p>Warning: assumes x+y is finite; z is negative and finite.
-         * This method is used for testing where the arguments should be {@code x + n}
-         * with x finite and less than 2^53; and n a small integer.
-         *
-         * @param x the argument x ({@code < 2^53})
-         * @param y the argument y
-         * @param z the exponent z ({@code < 0})
-         * @return the result
-         */
-        static double extPow(double x, int y, double z) {
-            // Use a test function with support for (a+n) > 0.
-            // This must handle possible overflow when (a+n) < 1 and z is -large.
-            return PowXPNTest.powxpn(x, y, z);
-        }
-
-        /**
          * Extended precision power function {@code (x+n)^z} for the zeta series terms
          * when {@code a > 0}. Mirrors {@link HurwitzZeta#extPowxpn(double, int, double)}.
          *
@@ -1365,32 +1347,17 @@ class HurwitzZetaTest {
             return Math.scalb(r.hi(), exp[0]);
         }, EXT_INT_TEST_RESOURCES, 0.52, 0.2),
 
-        // No cancellation - all implementations work
-        T_DOUBLE_ZETA_S2_4_N_A1_15((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, false), "hzeta_s2_4_na1_15_p0.5_p0x1p-1.csv", 1.5, 0.75),
-        T_DOUBLE_ZETA_S2_4_N_A40_99((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, false), "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 2.0, 0.75),
         // These use a context to evaluate to double precision
         T_BD_ZETA_S2_4_N_A1_15((s, a) -> HurwitzZetaTest.zetaNegativeBD((int) s, a), "hzeta_s2_4_na1_15_p0.5_p0x1p-1.csv", 0.57, 0.2),
         T_BD_ZETA_S2_4_N_A40_99((s, a) -> HurwitzZetaTest.zetaNegativeBD((int) s, a), "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 0.57, 0.2),
         T_DD_ZETA_S2_4_N_A1_15((s, a) -> HurwitzZetaTest.zetaNegativeDD((int) s, a), "hzeta_s2_4_na1_15_p0.5_p0x1p-1.csv", 0.57, 0.2),
         T_DD_ZETA_S2_4_N_A40_99((s, a) -> HurwitzZetaTest.zetaNegativeDD((int) s, a), "hzeta_s2_4_na40_99_p0.5_p0x1p-1.csv", 0.57, 0.2),
 
-        // Double arithmetic is max error ~24-bits when cancellation is expected
-        // Note: Testing code may skip tests so here the RMS is configured to the same as the max
-        T_DOUBLE_ZETA_S3_5_N_A1_15_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, false), "hzeta_s3_5_na1_15_p0.5_p0x1p-30.csv", 0x1p24, 0x1p24),
-        // Computing the largest terms in extended precision error improves 6 bits
-        T_DOUBLE_P_ZETA_S3_5_N_A1_15_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, true), "hzeta_s3_5_na1_15_p0.5_p0x1p-30.csv", 0x1p17, 0x1p17),
-
         // Extended precision implementations
         T_BD_ZETA_S3_5_N_A1_15_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegativeBD((int) s, a), "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
         T_BD_ZETA_S3_5_N_A40_99_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegativeBD((int) s, a), "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
         T_DD_ZETA_S3_5_N_A1_15_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegativeDD((int) s, a), "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
         T_DD_ZETA_S3_5_N_A40_99_HALF_B30((s, a) -> HurwitzZetaTest.zetaNegativeDD((int) s, a), "hzeta_s3_5_na40_99_p0.5_p0x1p-30.csv", 0, 0),
-
-        // Roots are the point of maximum cancellation
-        // Double arithmetic has only a few bits of precision on average; and may have no bits correct
-        T_DOUBLE_ZETA_ROOT_S3_21_N_A0_100((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, false), "hzeta_root_s3_21_na2b0_2b6.csv", 0x1p55, 0x1p52),
-        // Computing the largest terms in extended precision allows a few bits of precision
-        T_DOUBLE_P_ZETA_ROOT_S3_21_N_A0_100((s, a) -> HurwitzZetaTest.zetaNegative((int) s, a, true), "hzeta_root_s3_21_na2b0_2b6.csv", 0x1p48, 0x1p45),
 
         // The function used to locate roots (zetaNegativeRoot) must be correctly rounded near a root
         // (odd s). Even s is not used by the root finders (the context is not correctly rounded).
@@ -4870,222 +4837,6 @@ class HurwitzZetaTest {
         final int[] exp = {0};
         final DD r = HurwitzZetaTest.zeta(s, a, null, exp, c);
         return toBigDecimal(r, exp[0]);
-    }
-
-    /**
-     * Compute the value of the Hurwitz zeta function {@code zeta(s, a)}
-     * when {@code a} is negative. Uses double arithmetic.
-     *
-     * <p><strong>Warning</strong>: No parameter validation is performed.
-     * The domain of {@code a} is expected to be negative.
-     *
-     * @param s Argument {@code s > 1} and integer
-     * @param a Argument {@code a < 0}
-     * @param firstTerm if true use double-double for the first terms
-     * @return zeta(s, a)
-     */
-    private static double zetaNegative(int s, double a, boolean firstTerm) {
-        // a < 0 (non-integer) and s is a positive integer.
-        // If s is odd then the negative series sum will be negative
-        // and the addition of zeta(s, x > 0) has cancellation.
-        // This is largest when a is close to half-integer.
-
-        // Check case of total cancellation.
-        final boolean odd = (s & 1) == 1;
-        final double ca = Math.ceil(a);
-        if (ca == a) {
-            // The term 0^-s is infinity
-            return Double.POSITIVE_INFINITY;
-        }
-
-        // Evaluation context for zeta. Use the default optimised for double precision.
-        final Context c = Context.DOUBLE;
-        final PowOperator pow = Context::extPow;
-
-        final double x = a - ca;
-        // Intentional float comparison
-        if (odd && x == -0.5) {
-            return zeta(s, 1 - a, pow.apply(-a, 1, -s), c);
-        }
-
-        // Compute the dominant term using closest to zero: x or 1+x.
-        // This optionally is performed using double-double precision.
-        if (firstTerm) {
-            // Copy from DD implementation
-            if (s >= 1067) {
-                // Use the dominant term using closest to zero
-                return odd && x > -0.5 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
-            }
-            // Compute the two terms either side of zero:
-            // -1 < xn < 0 < xn + 1 < 1
-            // These are the largest terms and contain most of the error of the function.
-            final DD xn = DD.of(x);
-            final DD xp = DD.ONE.add(x);
-            final long[] expn = {0};
-            final long[] expp = {0};
-            DD pn = DDMath.pow(xn, -s, expn);
-            DD pp = DDMath.pow(xp, -s, expp);
-            final long diff = expp[0] - expn[0];
-            if (Math.abs(diff) > 106) {
-                // Cannot add these terms given the largest is [0.5, 1.0) with ulp 2^-106.
-                // All other individual terms are smaller so further DD computation is not possible.
-                return diff > 0 ?
-                    pp.scalb(intExponent(expp[0])).hi() :
-                    pn.scalb(intExponent(expn[0])).hi();
-            }
-            // Add the smallest to the largest avoiding overflow by re-scaling after the sum
-            final DD sum = pn.add(pp.scalb((int) diff)).scalb(intExponent(expn[0]));
-
-            // Rescale terms
-            pp = pp.scalb(intExponent(expp[0]));
-            pn = pn.scalb(intExponent(expn[0]));
-
-            // Here the remaining series above and below zero are effectively both zeta
-            // evaluations with zeta(s >= 2, a > 1). This is always < 2; any individual term x^-s < 1.
-            // Exit early if remaining terms cannot be added.
-            if (Math.abs(sum.hi()) > 0x1p53) {
-                // Limit of double arithmetic
-                return sum.hi();
-            }
-
-            // The following is an adaption of the pure double implementation
-            // to compute the zeta terms without the already known first terms in DD precision.
-
-            // x = a - ceil(a) : x in -(1, 0)
-            // (x+1)^-s + zeta(s, x + 2) + (-1)^s * [ -x^-s + zeta(s, 1-x) - zeta(s, 1 - a) ]
-            // z + za + zb
-
-            // We have the two largest power terms for each side.
-            // The remaining terms are increasing smaller.
-
-            DD z = pp.add(zeta(s, x + 2, pow.apply(x, 2, -s), c));
-
-            DD za;
-            double zb;
-            // A single call to zeta uses many pow operations;
-            // use a direct sum when zeta will use more.
-            if (x - a > 2 * (c.getN() + 2)) {
-                // Note: The difference (za - zb) incurs cancellation.
-                // This should not be an issue as x in -(2, 1)
-                // and the series is strongly converging, e.g.
-                // zeta(2, 2)  = 0.6449
-                // zeta(2, 30) = 0.0339
-                // Significant cancellation (leading digits the same) is not possible.
-                // Take care to change the sign of a provided result for the zeta method.
-                za = pn.abs().add(zeta(s, 1 - x, pow.apply(-x, 1, -s), c));
-                zb = zeta(s, 1 - a, pow.apply(-a, 1, -s), c);
-                // Both terms are positive. Correct the sign for final addition.
-                if (odd) {
-                    za = za.negate();
-                } else {
-                    zb = -zb;
-                }
-            } else {
-                // Sum terms in ascending order of magnitude
-                // Using a double to track the iterations is fine as (a+n) is exact until > x.
-                za = pn;
-                zb = 0;
-                // Instead of (a+k) use a+k = x+i with i in [a-x, 0) to use the extended precision power.
-                for (int i = (int) (a - x); i < 0; i++) {
-                    zb += pow.apply(x, i, -s);
-                }
-            }
-
-            // Sum in magnitude order. Here z is positive.
-            if (Math.abs(za.hi()) > z.hi()) {
-                final DD tmp = za;
-                za = z;
-                z = tmp;
-            }
-            // za < z
-            if (Math.abs(zb) > Math.abs(z.hi())) {
-                return za.add(z).add(zb).hi();
-            }
-            // za,zb < z
-            return za.add(zb).add(z).hi();
-        }
-
-        // Pure double implementation
-        double d = pow.apply(x, x > -0.5 ? 0 : 1, -s);
-        if (!Double.isFinite(d)) {
-            return odd && x > -0.5 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
-        }
-        // Here the all other terms cannot overflow.
-        // Add the other dominant term.
-        double pn;
-        double pp;
-        if (x > -0.5) {
-            pn = d;
-            pp = pow.apply(x, 1, -s);
-            d += pp;
-        } else {
-            pn = Math.pow(x, -s);
-            pp = d;
-            d += pn;
-        }
-
-        // Here the remaining series above and below zero are effectively both zeta
-        // evaluations with zeta(s >= 2, a > 1). This is always < 2; any individual term x^-s < 1.
-        // Exit early if remaining terms cannot be added.
-        if (Math.abs(d) > 0x1p53) {
-            // Limit of double arithmetic
-            return d;
-        }
-
-        // x = a - ceil(a) : x in -(1, 0)
-        // zeta(s, x + 1) + (-1)^s * [ zeta(s, -x) - zeta(s, 1 - a) ]
-        // z + za + zb
-
-        // We have the two largest power terms for each side.
-        // The remaining terms are increasing smaller.
-
-        double z = zeta(s, x + 1, pp, c);
-        double za;
-        double zb;
-        // A single call to zeta uses many pow operations;
-        // use a direct sum when zeta will use more.
-        if (x - a > 2 * (c.getN() + 2)) {
-            // Note: The difference (za - zb) incurs cancellation.
-            // This should not be an issue as x in -(1, 0)
-            // and the series is strongly converging, e.g.
-            // zeta(2, 1)  = 1.6449
-            // zeta(2, 2)  = 0.6449
-            // zeta(2, 30) = 0.0339
-            // Significant cancellation (leading digits the same) is not possible.
-            // Take care to change the sign of a provided result for the zeta method.
-            za = zeta(s, -x, Math.abs(pn), c);
-            zb = zeta(s, 1 - a, pow.apply(-a, 1, -s), c);
-            // Both terms are positive. Correct the sign for final addition.
-            if (odd) {
-                za = -za;
-            } else {
-                zb = -zb;
-            }
-        } else {
-            // Sum terms in ascending order of magnitude
-            // Using a double to track the iterations is fine as (a+n) is exact until > x.
-            za = pn;
-            zb = 0;
-            // Instead of (a+k) use a+k = x+i with i in [a-x, 0) to use the extended precision power.
-            for (int i = (int) (a - x); i < 0; i++) {
-                zb += pow.apply(x, i, -s);
-            }
-        }
-
-        // Sum in magnitude order. Here z is positive.
-        if (Math.abs(za) > z) {
-            final double tmp = za;
-            za = z;
-            z = tmp;
-        }
-        // za < z
-        if (Math.abs(zb) > Math.abs(z)) {
-            final double tmp = zb;
-            zb = z;
-            z = tmp;
-        }
-        // za,zb < z
-        return DD.ofSum(za, zb).add(z).hi();
     }
 
     /** Path of the last call to {@link #zetaNegativeHybrid}: special case. Used for testing. */
