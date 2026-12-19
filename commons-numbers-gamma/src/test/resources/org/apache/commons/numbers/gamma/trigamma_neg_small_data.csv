@@ -16,7 +16,7 @@
 # Boost test data does not visit close to the pole at x=0
 # from the negative side. This mirrors the small x data with
 # negative x.
-# Created using mpmath (1.14.1) polygamma
+# Created using mpmath (1.4.1) polygamma
 # from mpmath import polygamma, mp
 # mp.pretty = True; mp.dps = 36
 # for i in range(2, 101):

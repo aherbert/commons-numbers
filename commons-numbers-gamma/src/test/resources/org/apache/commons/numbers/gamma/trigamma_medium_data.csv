@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Supplementary points for the rational functions in [1, 2], [2, 4] and [4, inf]
-# Created using mpmath (1.14.1) polygamma
+# Created using mpmath (1.4.1) polygamma
 # from mpmath import polygamma, mp
 # mp.pretty = True; mp.dps = 36
 # for i in range(1, 51):

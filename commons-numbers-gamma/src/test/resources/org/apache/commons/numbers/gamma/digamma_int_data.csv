@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Boost tests digamma integers from 1 to 40.
-# Created using mpmath (1.14.1) digamma
+# Created using mpmath (1.4.1) digamma
 # from mpmath import digamma, mp
 # mp.pretty = True; mp.dps = 36
 # for i in range(1, 101):
