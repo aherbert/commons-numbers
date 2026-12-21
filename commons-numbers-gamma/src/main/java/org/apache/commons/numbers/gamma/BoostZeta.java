@@ -39,8 +39,6 @@ package org.apache.commons.numbers.gamma;
 final class BoostZeta {
     /** ln(2pi). Computed to 30-digits precision. */
     private static final double LN_2PI = 1.83787706640934548356065947281;
-    /** ln(2). Computed to 30-digits precision. */
-    private static final double LN_2 = 0.693147180559945309417232121458;
     /** Threshold for {@code s} above which zeta(s) is 1.0 in double precision.
      * This is where {@code zeta(s) - 1 = 2^-53} (half the ulp of 1.0):
      * {@code s = 53 + 6.704e-10}. Computed using mpmath. */
@@ -507,7 +505,7 @@ final class BoostZeta {
             Q =     0.706039025937745133628 + Q * x;
             Q =                         1.0 + Q * x;
             result = P / Q;
-            result = 1 + Math.exp(result);
+            result = 1 + SpecialMath.exp(result);
         } else if (s < 15) {
             // [1.00834927738192282148095799031, 1.00003058823630702053126571251]
             // Maximum Deviation Found:                     7.117e-16
@@ -533,7 +531,7 @@ final class BoostZeta {
             Q =      0.244345337378188557777 + Q * x;
             Q =                          1.0 + Q * x;
             result = P / Q;
-            result = 1 + Math.exp(result);
+            result = 1 + SpecialMath.exp(result);
         } else if (s < 36) {
             // [1.00003058823630702049355172851, 1.00000000001455192189104205591]
             // Max error in interpolated form:              1.668e-17
@@ -558,7 +556,7 @@ final class BoostZeta {
             Q =     0.208196333572671890965 + Q * x;
             Q =                         1.0 + Q * x;
             result = P / Q;
-            result = 1 + Math.exp(result);
+            result = 1 + SpecialMath.exp(result);
         } else {
             // [1.00000000001455192189104198424, 1.0]
             // Updated from 1.0 + pow(2, -s)
@@ -574,8 +572,9 @@ final class BoostZeta {
             // the rounding of 1 + 2^-s: the original 1 + 2^-s is 1 ULP wrong with
             // frequency ~0.0016 across s in [36, 53] (~0.018 for s in [36, 37]).
             //
-            // Only 2^-s is required to high relative precision. It is computed with exp
-            // (faster than pow). The correction factor requires low relative precision:
+            // Only 2^-s is required to high relative precision. It is computed with pow2
+            // (faster and more accurate than exp(-s ln2) or pow). The correction factor
+            // requires low relative precision:
             // an error r in (2/3)^s causes a rounding error with frequency < 0.03 r.
             // (2/3)^s is computed using s = k + f with a table of (2/3)^k and a degree 6
             // Taylor polynomial for (2/3)^f = exp(-f ln(3/2)), f in [0, 1)
@@ -589,7 +588,7 @@ final class BoostZeta {
             // 1 + 2^-s * F(s)       : 0
             //
             // The function is monotonic at integer s (which use exact results).
-            final double p2 = Math.exp(-s * LN_2);
+            final double p2 = SpecialMath.pow2(-s);
             // s in [36, 53 + 6.7e-10]
             final int k = (int) s;
             final double f = s - k;

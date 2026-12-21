@@ -36,6 +36,86 @@ final class SpecialMath {
     private static final double TWO_POW_M20 = 0x1.0p-20;
     /** 2^-53. */
     private static final double TWO_POW_M53 = 0x1.0p-53;
+    /** 1.5 * 2^52. Adding this to |y| < 2^51 rounds y to an integer held in the low bits. */
+    private static final double SHIFT = 0x1.8p52;
+    /** 32 / ln(2). */
+    private static final double INV_LN2_32 = 0x1.71547652b82fep+5;
+    /** High part of ln(2) / 32 (42 significant bits: k * LN2_32_HI is exact for |k| < 2^11). */
+    private static final double LN2_32_HI = 0x1.62e42fefa3800p-6;
+    /** Low part of ln(2) / 32. */
+    private static final double LN2_32_LO = 0x1.ef35793c76730p-50;
+    /** ln(2). */
+    private static final double LN2 = 0x1.62e42fefa39efp-1;
+    /** 2^(j/32) for j in [0, 31] (high part; correctly rounded). */
+    private static final double[] EXP2_HI = {
+        0x1.0000000000000p+0,
+        0x1.059b0d3158574p+0,
+        0x1.0b5586cf9890fp+0,
+        0x1.11301d0125b51p+0,
+        0x1.172b83c7d517bp+0,
+        0x1.1d4873168b9aap+0,
+        0x1.2387a6e756238p+0,
+        0x1.29e9df51fdee1p+0,
+        0x1.306fe0a31b715p+0,
+        0x1.371a7373aa9cbp+0,
+        0x1.3dea64c123422p+0,
+        0x1.44e086061892dp+0,
+        0x1.4bfdad5362a27p+0,
+        0x1.5342b569d4f82p+0,
+        0x1.5ab07dd485429p+0,
+        0x1.6247eb03a5585p+0,
+        0x1.6a09e667f3bcdp+0,
+        0x1.71f75e8ec5f74p+0,
+        0x1.7a11473eb0187p+0,
+        0x1.82589994cce13p+0,
+        0x1.8ace5422aa0dbp+0,
+        0x1.93737b0cdc5e5p+0,
+        0x1.9c49182a3f090p+0,
+        0x1.a5503b23e255dp+0,
+        0x1.ae89f995ad3adp+0,
+        0x1.b7f76f2fb5e47p+0,
+        0x1.c199bdd85529cp+0,
+        0x1.cb720dcef9069p+0,
+        0x1.d5818dcfba487p+0,
+        0x1.dfc97337b9b5fp+0,
+        0x1.ea4afa2a490dap+0,
+        0x1.f50765b6e4540p+0,
+    };
+    /** 2^(j/32) - EXP2_HI[j] for j in [0, 31] (low part). */
+    private static final double[] EXP2_LO = {
+        0x0.0p+0,
+        0x1.d73e2a475b465p-55,
+        0x1.8a62e4adc610bp-54,
+        -0x1.6c51039449b3ap-54,
+        -0x1.19041b9d78a76p-55,
+        0x1.e016e00a2643cp-54,
+        0x1.9b07eb6c70573p-54,
+        0x1.612e8afad1255p-55,
+        0x1.6f46ad23182e4p-55,
+        -0x1.63aeabf42eae2p-54,
+        0x1.ada0911f09ebcp-55,
+        0x1.89b7a04ef80d0p-59,
+        0x1.d4397afec42e2p-56,
+        -0x1.07abe1db13cadp-55,
+        0x1.6324c054647adp-54,
+        -0x1.383c17e40b497p-54,
+        -0x1.bdd3413b26456p-54,
+        -0x1.16e4786887a99p-55,
+        -0x1.41577ee04992fp-55,
+        -0x1.d4c1dd41532d8p-54,
+        0x1.6e9f156864b27p-54,
+        -0x1.75fc781b57ebcp-57,
+        0x1.c7c46b071f2bep-56,
+        -0x1.d2f6edb8d41e1p-54,
+        0x1.7a1cd345dcc81p-54,
+        -0x1.5584f7e54ac3bp-56,
+        0x1.11065895048ddp-55,
+        0x1.503cbd1e949dbp-56,
+        0x1.2ed02d75b3707p-55,
+        -0x1.1a5cd4f184b5cp-54,
+        -0x1.e9c23179c2893p-54,
+        0x1.9d3e12dd8a18bp-54,
+    };
 
     /** Private constructor. */
     private SpecialMath() {
@@ -284,5 +364,112 @@ final class SpecialMath {
             return a < 0 ? Integer.MIN_VALUE : Integer.MAX_VALUE;
         }
         return r;
+    }
+
+    /**
+     * Returns {@code exp(x)} for {@code x} in {@code [-26, -1]}.
+     *
+     * <p>This is a replacement for {@link Math#exp(double)} in a limited range. Arguments are
+     * reduced to {@code x = (32m + j) ln(2) / 32 + t} with {@code |t| <= ln(2) / 64} and
+     * the result is computed as {@code 2^m 2^(j/32) exp(t)}; see {@link #exp2(int, double)}.
+     * The reduction uses a two part {@code ln(2) / 32} (Cody and Waite) where the high part has
+     * 42 significant bits; the product with the high part is exact for {@code |x| < 44}.
+     *
+     * <p>The result is within 1 ULP of the exact value. The maximum observed error on the
+     * supported range is 0.53 ULP.
+     *
+     * <p><strong>Warning</strong>: No parameter validation is performed. The result is
+     * not specified for {@code x} outside the supported range.
+     *
+     * <p>This is a specialized function to support increased performance for the Riemann zeta
+     * function. An assessment of the performance of {@code java.lang.Math} was performed
+     * in MATH-1700. On JDK 8 a call to {@code Math.exp} has a large overhead; JDK 17 and
+     * later reduce this but will still have edge case handling for the argument that is not
+     * required.
+     *
+     * @param x Argument in {@code [-26, -1]}.
+     * @return {@code exp(x)}
+     * @since 1.4
+     */
+    static double exp(double x) {
+        // k = round(32 x / ln(2))
+        double kd = x * INV_LN2_32 + SHIFT;
+        final int k = (int) Double.doubleToRawLongBits(kd);
+        kd -= SHIFT;
+        final double t = (x - kd * LN2_32_HI) - kd * LN2_32_LO;
+        return exp2(k, t);
+    }
+
+    /**
+     * Returns {@code 2^x} for {@code x} in {@code [-54, -36]}.
+     *
+     * <p>This is a replacement for {@code Math.pow(2, x)} or {@code Math.exp(x * ln(2))} in a
+     * limited range. Arguments are reduced to {@code x = (32m + j) / 32 + f} with
+     * {@code |f| <= 1/64} and the result is computed as {@code 2^m 2^(j/32) exp(t)} with
+     * {@code t = f ln(2)}; see {@link #exp2(int, double)}. The reduction is exact; the only
+     * rounding is in {@code t}. This is more accurate than {@code Math.exp(x * ln(2))}
+     * where the rounding of {@code x * ln(2)} creates a relative error up to
+     * {@code |x| 2^-53}.
+     *
+     * <p>The result is within 1 ULP of the exact value. The maximum observed relative error on
+     * the supported range is 1.2e-16.
+     *
+     * <p><strong>Warning</strong>: No parameter validation is performed. The result is
+     * not specified for {@code x} outside the supported range.
+     *
+     * <p>This is a specialized function to support increased performance for the Riemann zeta
+     * function. An assessment of the performance of {@code java.lang.Math} was performed
+     * in MATH-1700. {@code Math.pow} is slow on all JDKs (several times slower than
+     * {@code Math.exp}). On JDK 8 a call to {@code Math.exp} has a large overhead; JDK 17 and
+     * later reduce this but will still have edge case handling for the argument that is not
+     * required.
+     *
+     * @param x Argument in {@code [-54, -36]}.
+     * @return {@code 2^x}
+     * @since 1.4
+     */
+    static double pow2(double x) {
+        // k = round(32 x); 32 x is exact
+        double kd = x * 32 + SHIFT;
+        final int k = (int) Double.doubleToRawLongBits(kd);
+        kd -= SHIFT;
+        // x - k/32 is exact
+        final double t = (x - kd * 0x1.0p-5) * LN2;
+        return exp2(k, t);
+    }
+
+    /**
+     * Returns {@code 2^(k/32) exp(t)} for {@code |t| <= ln(2) / 64}.
+     *
+     * <p>With {@code k = 32m + j}, {@code j} in {@code [0, 31]}, the result is
+     * {@code 2^m T (1 + q(t))} with {@code T = 2^(j/32)} from a table of high and low parts and
+     * {@code q(t) = exp(t) - 1} from a degree 6 polynomial. It is evaluated as
+     * {@code 2^m (T + (T q(t) + T_lo))}: the terms added to {@code T} are small and only the
+     * final sum is rounded at the magnitude of the result. The scale {@code 2^m} is exact for a
+     * normal result.
+     *
+     * <p>The polynomial is a minimax approximation with double coefficients for the relative
+     * error of {@code exp(t)} on {@code [-ln(2)/64, ln(2)/64]} with the constant term set to 1
+     * (relative error bound 9.5e-20). The approximation and the table were computed using
+     * Sollya and mpmath.
+     *
+     * @param k Exponent multiple of 1/32.
+     * @param t Remainder.
+     * @return {@code 2^(k/32) exp(t)}
+     */
+    private static double exp2(int k, double t) {
+        // q = exp(t) - 1
+        double q = 0x1.6c15d17452fa5p-10;
+        q = 0x1.11115c0ac75edp-7 + q * t;
+        q = 0x1.55555555b92a7p-5 + q * t;
+        q = 0x1.5555555548b95p-3 + q * t;
+        q = 0x1.ffffffffffffep-2 + q * t;
+        q = 1 + q * t;
+        q *= t;
+        final int j = k & 31;
+        final double th = EXP2_HI[j];
+        final double r = th + (th * q + EXP2_LO[j]);
+        // 2^m, m = k >> 5 (arithmetic shift: floor(k / 32))
+        return Double.longBitsToDouble((long) ((k >> 5) + 1023) << 52) * r;
     }
 }

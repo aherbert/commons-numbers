@@ -80,4 +80,61 @@ class SpecialMathTest {
         r = Math.min(Integer.MAX_VALUE, r);
         return (int) r;
     }
+
+    /**
+     * Test {@link SpecialMath#exp(double)} is a replacement for {@link Math#exp(double)} in the
+     * supported range {@code [-26, -1]}.
+     */
+    @Test
+    void testExp() {
+        // Range limits, values close to multiples of ln(2)/64 (table and rounding switch
+        // points), and random values
+        assertExp(-26);
+        assertExp(-1);
+        assertExp(Math.nextDown(-1.0));
+        assertExp(Math.nextUp(-26.0));
+        final double step = Math.log(2) / 64;
+        for (int i = (int) (-1 / step); i * step >= -26; i--) {
+            final double x = i * step;
+            assertExp(x);
+            assertExp(Math.nextUp(x));
+            assertExp(Math.nextDown(x));
+        }
+        final SplittableRandom rng = new SplittableRandom(28947298374L);
+        for (int i = 0; i < 10000; i++) {
+            assertExp(rng.nextDouble(-26, -1));
+        }
+    }
+
+    private static void assertExp(double x) {
+        TestUtils.assertEquals(Math.exp(x), SpecialMath.exp(x), 1, null, () -> "exp(" + x + ")");
+    }
+
+    /**
+     * Test {@link SpecialMath#pow2(double)} is a replacement for {@code Math.pow(2, x)} in the
+     * supported range {@code [-54, -36]}.
+     */
+    @Test
+    void testPow2() {
+        // Integers are exact
+        for (int k = 36; k <= 54; k++) {
+            final double x = -k;
+            Assertions.assertEquals(Math.scalb(1.0, -k), SpecialMath.pow2(x), () -> "pow2(" + x + ")");
+        }
+        // Multiples of 1/64 (table and rounding switch points), and random values
+        for (int i = -36 * 64; i >= -54 * 64; i--) {
+            final double x = i / 64.0;
+            assertPow2(x);
+            assertPow2(Math.nextUp(x));
+            assertPow2(Math.nextDown(x));
+        }
+        final SplittableRandom rng = new SplittableRandom(-892374628734L);
+        for (int i = 0; i < 10000; i++) {
+            assertPow2(rng.nextDouble(-54, -36));
+        }
+    }
+
+    private static void assertPow2(double x) {
+        TestUtils.assertEquals(Math.pow(2, x), SpecialMath.pow2(x), 1, null, () -> "pow2(" + x + ")");
+    }
 }
