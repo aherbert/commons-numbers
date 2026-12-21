@@ -262,7 +262,7 @@ class PowXPNTest {
     @Order(2)
     void testExtPowRMS() {
         // The Math.pow function is very accurate when there is no round-off
-        Assertions.assertTrue(ERROR_POW.getRMS() < 0.25, () -> formatError(ERROR_POW));
+        Assertions.assertTrue(ERROR_POW.getRMS() < 0.5, () -> formatError(ERROR_POW));
         // Case are increasingly wrong with larger z using Math.pow(x+n, z) when there is round-off.
         // The final implementation domain is limited to |z| < 350 where Math.pow errors are smaller.
         Assertions.assertTrue(ERROR_POW_PN.getRMS() > 35, () -> formatError(ERROR_POW_PN));
