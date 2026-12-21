@@ -1231,8 +1231,10 @@ public final class HurwitzZeta {
             }
             return zetaNegativeJointDD(is, a, JOINT_DD_K, z[0], ez[0]);
         }
-        // Even s: all terms are positive. The cancellation of the terms is never measured
-        // as significant enough to require a full double-double computation.
+        // Even s: all terms (a+k)^-s are positive. The only subtraction is
+        // zeta(s, 1-x) - zeta(s, 1-a) for the negative terms after the leading pair, used
+        // when 1 - a > 1 - x + MAX_DIRECT: zeta(s, 1-a) is then below 0.001 of zeta(s, 1-x)
+        // (s >= 4) and the cancellation is negligible.
         return zetaNegativeDoubleScaled(is, a, x, ca, MAX_DIRECT);
     }
 
@@ -1269,9 +1271,11 @@ public final class HurwitzZeta {
      * </ol>
      *
      * <p>The rest is at most about 0.19 of the result (s = 2, {@code u = 1/2}) and the error
-     * of the parts computed in double precision is small relative to the result. For even
-     * s the cancellation is never measured as significant enough to require a full
-     * double-double computation.
+     * of the parts computed in double precision is small relative to the result. The only
+     * subtraction is {@code zeta(s, 1-x) - zeta(s, 1-a)}, used when
+     * {@code 1 - a > 1 - x + maxDirect}: for {@code maxDirect = 16} (production)
+     * {@code zeta(s, 1-a)} is then below 0.001 of {@code zeta(s, 1-x)} ({@code s >= 4}) and the
+     * cancellation is negligible.
      *
      * @param s Argument s (even integer).
      * @param a Argument a.
