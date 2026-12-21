@@ -1116,6 +1116,19 @@ public class ZetaPerformance {
     }
 
     /**
+     * Benchmark an implementation of the Hurwitz zeta function with negative a
+     * using double-double evaluation for all a with the minimum series lengths
+     * ({@link NegativeHurwitzZetaDD#valueTuned(double, double)}).
+     *
+     * @param data Test data.
+     * @param bh Data sink.
+     */
+    @Benchmark
+    public void negativeHurwitzZetaDDTuned(NegativeHurwitzZetaData data, Blackhole bh) {
+        apply(data.getS(), data.getA(), NegativeHurwitzZetaDD::valueTuned, bh);
+    }
+
+    /**
      * Baseline the JMH overhead for the negative domain data benchmarks.
      *
      * @param data Test data.
@@ -1147,6 +1160,19 @@ public class ZetaPerformance {
     @Benchmark
     public void negativeHurwitzZetaDDDomain(NegativeDomainHurwitzZetaData data, Blackhole bh) {
         apply(data.getS(), data.getA(), NegativeHurwitzZetaDD::value, bh);
+    }
+
+    /**
+     * Benchmark an implementation of the Hurwitz zeta function with negative a
+     * with the minimum series lengths
+     * ({@link NegativeHurwitzZetaDD#valueTuned(double, double)}) sampled from the domain data.
+     *
+     * @param data Test data.
+     * @param bh Data sink.
+     */
+    @Benchmark
+    public void negativeHurwitzZetaDDTunedDomain(NegativeDomainHurwitzZetaData data, Blackhole bh) {
+        apply(data.getS(), data.getA(), NegativeHurwitzZetaDD::valueTuned, bh);
     }
 
     /**

@@ -33,6 +33,11 @@ import org.apache.commons.numbers.gamma.Trigamma;
  * <p>The entry point {@link #value(double, double)} follows {@code HurwitzZeta.value} for
  * negative {@code a}: {@code s = 2} uses the trigamma function; the poles and non-integer
  * {@code s} are handled as special cases.
+ *
+ * <p>{@link #value(double, double)} uses the original series lengths: N = 15 for the
+ * double-double context and N = 9 for the double context. {@link #valueTuned(double, double)}
+ * uses N = 12 and N = 7: the smallest N for which the Euler-Maclaurin tail converges to the
+ * context precision (106 and 53 bits) over the integer {@code s} domain.
  */
 final class NegativeHurwitzZetaDD {
     /** Asymptotic threshold for large {@code s} when {@code a < 0}.
@@ -192,6 +197,24 @@ final class NegativeHurwitzZetaDD {
          * <p>Note that accuracy is limited to approximately 105-bits.
          */
         static final Context DOUBLE_DOUBLE = new Context(15, 106, 1);
+        /**
+         * Context for double precision with the minimum N.
+         * <ul>
+         * <li>N = 7
+         * <li>53-bits to stop the tail series
+         * <li>Regular {@link DD} power function for the most important terms
+         * </ul>
+         */
+        static final Context DOUBLE_TUNED = new Context(7, 53, 0);
+        /**
+         * Context for double-double precision with the minimum N.
+         * <ul>
+         * <li>N = 12
+         * <li>106-bits to stop the tail series
+         * <li>Accurate {@link DDMath} power function for the most important terms
+         * </ul>
+         */
+        static final Context DOUBLE_DOUBLE_TUNED = new Context(12, 106, 1);
 
         /** N. */
         private final int n;
@@ -248,11 +271,41 @@ final class NegativeHurwitzZetaDD {
      * Computes the value of the Hurwitz zeta function for negative {@code a}, with
      * the special cases of {@code HurwitzZeta.value(s, a)}.
      *
+     * <p>Uses the original series lengths (N = 15 double-double; N = 9 double).
+     *
      * @param s Argument.
      * @param a Argument {@code a < 0} (or {@code -0.0}).
      * @return zeta(s, a)
      */
     static double value(double s, double a) {
+        return value(s, a, Context.DOUBLE, Context.DOUBLE_DOUBLE);
+    }
+
+    /**
+     * Computes the value of the Hurwitz zeta function for negative {@code a}, with
+     * the special cases of {@code HurwitzZeta.value(s, a)}.
+     *
+     * <p>Uses the minimum series lengths (N = 12 double-double; N = 7 double).
+     *
+     * @param s Argument.
+     * @param a Argument {@code a < 0} (or {@code -0.0}).
+     * @return zeta(s, a)
+     */
+    static double valueTuned(double s, double a) {
+        return value(s, a, Context.DOUBLE_TUNED, Context.DOUBLE_DOUBLE_TUNED);
+    }
+
+    /**
+     * Computes the value of the Hurwitz zeta function for negative {@code a}, with
+     * the special cases of {@code HurwitzZeta.value(s, a)}.
+     *
+     * @param s Argument.
+     * @param a Argument {@code a < 0} (or {@code -0.0}).
+     * @param cd Context for double precision.
+     * @param cdd Context for double-double precision.
+     * @return zeta(s, a)
+     */
+    private static double value(double s, double a, Context cd, Context cdd) {
         if (Double.isNaN(s) || Double.isNaN(a) || s < 1 || a == Double.NEGATIVE_INFINITY) {
             return Double.NaN;
         }
@@ -272,7 +325,7 @@ final class NegativeHurwitzZetaDD {
         if (s == 1) {
             return Double.POSITIVE_INFINITY;
         }
-        return zetaNegativeImp(s, a, ca);
+        return zetaNegativeImp(s, a, ca, cd, cdd);
     }
 
     /**
@@ -309,9 +362,11 @@ final class NegativeHurwitzZetaDD {
      * @param s Argument {@code s > 1} and integer
      * @param a Argument {@code a < 0}
      * @param ca Ceil(a)
+     * @param cd Context for double precision.
+     * @param cdd Context for double-double precision.
      * @return zeta(s, a)
      */
-    private static double zetaNegativeImp(double s, double a, double ca) {
+    private static double zetaNegativeImp(double s, double a, double ca, Context cd, Context cdd) {
         // Exponent for fractional representation
         final int[] exp = {0};
 
@@ -326,7 +381,7 @@ final class NegativeHurwitzZetaDD {
             // Compute zeta(s, 1 - a)
             if (s <= MAX_REFLECTION_S) {
                 // Use extended precision but evaluated with precision for a double result
-                final DD r = zetaImp((int) s, DD.ofDifference(1, a), null, exp, Context.DOUBLE);
+                final DD r = zetaImp((int) s, DD.ofDifference(1, a), null, exp, cd);
                 return Math.scalb(r.hi(), exp[0]);
             }
             // All possible zeta(s, 1-a >= 1.5) underflow
@@ -396,7 +451,7 @@ final class NegativeHurwitzZetaDD {
         // but the most extreme cancellation close to the root.
 
         // Evaluate zeta with extra precision when cancellation occurs
-        final Context c = odd ? Context.DOUBLE_DOUBLE : Context.DOUBLE;
+        final Context c = odd ? cdd : cd;
 
         exp[0] = intExponent(expp[0]);
         DD z = zetaImp(is, xp, pp, exp, c);
