@@ -36,11 +36,11 @@ final class SpecialMath {
     private static final double TWO_POW_M20 = 0x1.0p-20;
     /** 2^-53. */
     private static final double TWO_POW_M53 = 0x1.0p-53;
-    /** 1.5 * 2^52. Adding this to |y| < 2^51 rounds y to an integer held in the low bits. */
+    /** 1.5 * 2^52. Adding this to {@code |y| < 2^51} rounds y to an integer held in the low bits. */
     private static final double SHIFT = 0x1.8p52;
     /** 32 / ln(2). */
     private static final double INV_LN2_32 = 0x1.71547652b82fep+5;
-    /** High part of ln(2) / 32 (42 significant bits: k * LN2_32_HI is exact for |k| < 2^11). */
+    /** High part of ln(2) / 32 (42 significant bits: {@code k * LN2_32_HI} is exact for {@code |k| < 2^11}). */
     private static final double LN2_32_HI = 0x1.62e42fefa3800p-6;
     /** Low part of ln(2) / 32. */
     private static final double LN2_32_LO = 0x1.ef35793c76730p-50;
@@ -452,6 +452,15 @@ final class SpecialMath {
      * error of {@code exp(t)} on {@code [-ln(2)/64, ln(2)/64]} with the constant term set to 1
      * (relative error bound 9.5e-20). The approximation and the table were computed using
      * Sollya and mpmath.
+     *
+     * <p>This is the table-driven method of Tang:
+     * <ul>
+     * <li>
+     *  <a href="https://doi.org/10.1145/63522.214389">Tang (1989)</a>,
+     *  <em>Table-driven implementation of the exponential function in IEEE floating-point
+     *  arithmetic</em>, TOMS 15(2), 144-157.
+     * </li>
+     * </ul>
      *
      * @param k Exponent multiple of 1/32.
      * @param t Remainder.
